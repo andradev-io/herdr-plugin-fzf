@@ -279,11 +279,11 @@ test("toView positions line up with the item key", () => {
 
 test("typing a query ranks a label match above a detail match", () => {
   const rows = [
-    item("pane", "w2:p3", "api", "w2:p3 · api · 1 · C:\\Users\\alice\\repos\\api"),
-    item("pane", "w1:p1", "alice", "w1:p1 · alice · 1 · C:\\Users\\alice"),
+    item("pane", "w2:p3", "api", "w2:p3 · api · 1 · C:\\Users\\vinci\\repos\\api"),
+    item("pane", "w1:p1", "vinci", "w1:p1 · vinci · 1 · C:\\Users\\vinci"),
   ];
   const s = run(initState({ items: rows }), ch("v"), ch("i"), ch("n"));
-  assert.deepEqual(labels(s), ["alice", "api"]);
+  assert.deepEqual(labels(s), ["vinci", "api"]);
   assert.deepEqual(s.results[0]?.positions, [0, 1, 2]);
   const apiKey = itemKey(rows[0] as Item);
   const apiPos = s.results[1]?.positions ?? [];

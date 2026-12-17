@@ -259,8 +259,8 @@ test("exact-style terms rank sensibly against fuzzy terms", () => {
 
 // ---- Names first (rankItems) ----
 
-const VINIC: ItemParts = { label: "alice", detail: "w1:p1 · alice · 1 · C:\\Users\\alice" };
-const API: ItemParts = { label: "api", detail: "w2:p3 · api · 1 · C:\\Users\\alice\\repos\\api" };
+const VINIC: ItemParts = { label: "vinci", detail: "w1:p1 · vinci · 1 · C:\\Users\\vinci" };
+const API: ItemParts = { label: "api", detail: "w2:p3 · api · 1 · C:\\Users\\vinci\\repos\\api" };
 const self = (p: ItemParts) => p;
 
 test("partsKey joins label and detail with two spaces", () => {
@@ -276,7 +276,7 @@ test("rankItems: a label match outranks a detail-only match", () => {
     const out = rankItems("vin", items, self);
     assert.deepEqual(
       out.map((r) => r.item.label),
-      ["alice", "api"],
+      ["vinci", "api"],
     );
     assert.deepEqual(out[0]?.positions, [0, 1, 2]);
     // the detail-only row still lists, highlighted inside its detail
@@ -324,14 +324,14 @@ test("rankItems: exact, prefix, suffix and equal terms anchor on the label, then
   const vKey = partsKey(VINIC);
   const aKey = partsKey(API);
   const pos = (q: string, p: ItemParts) => rankItems(q, [p], self)[0]?.positions;
-  assert.deepEqual(pos("'nic", VINIC), [2, 3, 4]); // in the label, not the detail
+  assert.deepEqual(pos("'nci", VINIC), [2, 3, 4]); // in the label, not the detail
   assert.deepEqual(pos("^vin", VINIC), [0, 1, 2]);
-  assert.deepEqual(pos("alice$", VINIC), [0, 1, 2, 3, 4]); // label ends with it
+  assert.deepEqual(pos("vinci$", VINIC), [0, 1, 2, 3, 4]); // label ends with it
   assert.deepEqual(pos("^api$", API), [0, 1, 2]);
   // fallbacks: suffix on the end of the detail, exact anywhere in the key
   const n = aKey.length;
   const span = (from: number, len: number) => Array.from({ length: len }, (_, t) => from + t);
-  assert.deepEqual(pos("alice\\repos\\api$", API), span(n - 15, 15));
+  assert.deepEqual(pos("vinci\\repos\\api$", API), span(n - 15, 15));
   assert.deepEqual(pos("'repos", API), span(aKey.indexOf("repos"), 5));
   assert.deepEqual(pos("'\\api", API), span(n - 4, 4));
   assert.equal(pos("Users$", API), undefined); // the key does not end with it
@@ -339,26 +339,26 @@ test("rankItems: exact, prefix, suffix and equal terms anchor on the label, then
   assert.equal(pos("^w2", API), undefined);
   // ^x$ on the label only matches the whole label
   assert.equal(pos("^vin$", VINIC), undefined);
-  assert.ok(vKey.startsWith("alice  "));
+  assert.ok(vKey.startsWith("vinci  "));
   // label match outranks a detail-only match for exact terms too
   assert.deepEqual(
     rankItems("'vin", [API, VINIC], self).map((r) => r.item.label),
-    ["alice", "api"],
+    ["vinci", "api"],
   );
 });
 
 test("rankItems: negated terms test the full key", () => {
   assert.deepEqual(
     rankItems("!repos", [API, VINIC], self).map((r) => r.item.label),
-    ["alice"],
+    ["vinci"],
   );
   assert.deepEqual(
     rankItems("vin !^api", [API, VINIC], self).map((r) => r.item.label),
-    ["alice"],
+    ["vinci"],
   );
   assert.deepEqual(
     rankItems("vin !\\api$", [API, VINIC], self).map((r) => r.item.label),
-    ["alice"],
+    ["vinci"],
   );
 });
 
