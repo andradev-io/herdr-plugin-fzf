@@ -1,5 +1,5 @@
 // Picker state: a pure reducer over key events. No I/O.
-import { rank } from "./fuzzy.js";
+import { partsKey, rankItems } from "./fuzzy.js";
 import { nextScope, parseQuery } from "./query.js";
 import { clampOffset, listRows, type KeyEvent, type Size, type ViewState } from "./tui.js";
 import { SCOPES, type Item, type Scope } from "./types.js";
@@ -34,9 +34,12 @@ export type Effect = { type: "none" } | { type: "cancel" } | { type: "accept"; i
 
 const NONE: Effect = { type: "none" };
 
-/** The fuzzy key of an item. `render` in tui.ts assumes exactly this string for match positions. */
+/**
+ * The fuzzy key of an item: `label`, plus two spaces and `detail` when there is one. Match
+ * positions index into it and `render` in tui.ts assumes exactly this string.
+ */
 export function itemKey(item: Item): string {
-  return item.label + (item.detail ? "  " + item.detail : "");
+  return partsKey(item);
 }
 
 /** Identity of an item across reloads. */
@@ -65,7 +68,8 @@ function compute(items: readonly Item[], query: string, tabScope: Scope): { resu
   const parsed = parseQuery(query);
   const scope = parsed.scope ?? tabScope;
   const scoped = scope === "all" ? items : items.filter((i) => i.kind === scope);
-  const ranked = rank(parsed.query, scoped, itemKey);
+  // Names first: a term in the label outranks the same term found only in the detail.
+  const ranked = rankItems(parsed.query, scoped, (i) => i);
   return { results: ranked.map((r) => ({ item: r.item, positions: r.positions })), total: scoped.length };
 }
 

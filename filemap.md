@@ -21,12 +21,13 @@
 - `src/setup.ts` — build step / `setup` action: resolves config path, backs up, appends binding atomically, reloads config; always exits 0
 - `src/config-patch.ts` — pure `patchConfig(text)`: TOML scan for existing binding/key, appends `[[keys.command]]` block
 - `src/types.ts` — shared Item / Kind / Scope / SCOPES contract
-- `src/query.ts` — scope-prefix query parsing (`s `/`w `/`t `/`p `/`a `/`d `), scope cycling
-- `src/fuzzy.ts` — pure fuzzy scorer: `fuzzyMatch(query, text)` gives score and matched positions; `rank(query, items, key)` gives matches sorted by score
+- `src/query.ts` — scope-prefix query parsing (`s `/`w `/`t `/`p `/`a `/`d `/`c `), scope cycling
+- `src/fuzzy.ts` — pure scorer with fzf operators (`'exact`, `^prefix`, `suffix$`, `!not`); `rankItems` ranks name matches above detail-only matches
 - `src/tui.ts` — pure key parser + frame renderer, thin raw-mode `Terminal` (alt screen, restore on exit); KeyReader buffers split escape sequences (30 ms lone Esc); `frameSequence` builds the draw bytes (no clear-below on a full frame)
 - `src/herdr.ts` — Herdr client: async CLI exec/json with --session, HerdrError, raw socket request (named pipe on win32), typed helpers and snapshot types
 - `src/config.ts` — loadConfig(HERDR_PLUGIN_CONFIG_DIR): starter config.json, per-field fallback with one-line warning, depth clamp 1..4, expandHome
 - `src/sources.ts` — Item builders (snapshot, sessions, projects), findProjects folder scan, loadItems parallel loader with warnings
+- `src/claude.ts` — saved Claude Code sessions: stat-only scan, bounded head/tail reads, title cleaning, claudeItems, preview prompts
 - `src/*.test.ts` — node:test files next to their module; setup tests use temp dirs only
 - `fixtures/herdr/` — real Herdr CLI output recorded from a test session (JSON shapes, plugin env); read by tests
 - `.claude/documents/PLAN.md` — build plan

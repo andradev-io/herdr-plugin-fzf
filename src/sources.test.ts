@@ -5,7 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import type { Config } from "./config.js";
 import type { SessionList, SessionSnapshot } from "./herdr.js";
-import { findProjects, loadItems, pathKey, projectItems, sessionItems, snapshotItems, type SourceClient } from "./sources.js";
+import type { ClaudeSession } from "./claude.js";
+import { claudeSessionItems, findProjects, loadItems, pathKey, projectItems, sessionItems, snapshotItems, type SourceClient } from "./sources.js";
 import type { Item, Kind } from "./types.js";
 
 function fixture<T>(name: string): T {
@@ -90,8 +91,37 @@ test("snapshotItems: fallbacks for labels and missing layouts", () => {
   assert.equal(find(items, "pane", "w1:p2").label, "proj");
   assert.equal(find(items, "pane", "w1:p3").label, "w1:p3");
   const a = find(items, "agent", "w1:p2");
-  assert.equal(a.label, "codex");
+  assert.equal(a.label, "codex proj", "unnamed agent: kind plus the folder of its pane's cwd");
+  assert.equal(a.detail, "codex · working · ws");
   assert.equal(a.target.agent, "w1:p2");
+});
+
+test("snapshotItems: agent rows carry kind, folder and status", () => {
+  const s: SessionSnapshot = {
+    workspaces: [{ workspace_id: "w1", label: "ws" }],
+    tabs: [],
+    panes: [{ pane_id: "w1:p1", workspace_id: "w1", tab_id: "w1:t1", cwd: "/pane/cwd" }],
+    agents: [
+      { pane_id: "w1:p1", workspace_id: "w1", tab_id: "w1:t1", agent: "claude", agent_status: "blocked", cwd: "E:\\repos\\invented-app" },
+      { pane_id: "w1:p2", workspace_id: "w1", tab_id: "w1:t1", display_agent: "Codex" },
+      { pane_id: "w1:p3", workspace_id: "w1", tab_id: "w1:t1" },
+      { pane_id: "w1:p4", workspace_id: "w1", tab_id: "w1:t1", agent: "claude", name: "reviewer", agent_status: "done", cwd: "/x/y" },
+    ],
+  };
+  const items = snapshotItems(s);
+  const a1 = find(items, "agent", "w1:p1");
+  assert.equal(a1.label, "claude invented-app", "the agent's own cwd wins over the pane's");
+  assert.equal(a1.detail, "claude · blocked · ws");
+  const a2 = find(items, "agent", "w1:p2");
+  assert.equal(a2.label, "Codex");
+  assert.equal(a2.detail, "Codex · unknown · ws");
+  const a3 = find(items, "agent", "w1:p3");
+  assert.equal(a3.label, "w1:p3");
+  assert.equal(a3.detail, "unknown · ws");
+  const a4 = find(items, "agent", "w1:p4");
+  assert.equal(a4.label, "reviewer");
+  assert.equal(a4.detail, "claude · done · ws");
+  assert.deepEqual(a4.target, { workspace_id: "w1", tab_id: "w1:t1", pane_id: "w1:p4", agent: "reviewer", preview_pane_id: "w1:p4" });
 });
 
 test("snapshotItems with a session: prefixed ids and details, merge stays unique", () => {
@@ -202,7 +232,8 @@ test("findProjects: a symlink loop is listed but not entered", async (t) => {
 
 // ---- loadItems with a fake client ----
 
-const CONFIG: Config = { projectRoots: [], projectDepth: 1, preview: true, otherSessions: true };
+// claudeSessions off by default: tests must never read the real ~/.claude.
+const CONFIG: Config = { projectRoots: [], projectDepth: 1, preview: true, otherSessions: true, claudeSessions: false, claudeSessionsMax: 50 };
 
 function runningList(): SessionList {
   return {
@@ -276,4 +307,80 @@ test("loadItems: current snapshot failing keeps sessions and projects", async ()
   assert.equal(warnings.length, 1);
   assert.match(warnings[0] ?? "", /current session/);
   assert.deepEqual([...new Set(items.map((i) => i.kind))], ["session", "project"]);
+});
+
+// ---- Claude sessions (fake loader; never the real ~/.claude) ----
+
+const SID1 = "11111111-2222-4333-8444-555555555555";
+const SID2 = "66666666-7777-4888-9999-000000000000";
+const FZF_CWD = "E:\\repos\\github\\andradev-io\\herdr-plugin-fzf";
+const NOW = new Date("2026-12-17T12:00:00Z");
+
+function sessionsFixture(): ClaudeSession[] {
+  return [
+    { id: SID1, cwd: FZF_CWD.toUpperCase() + "\\", title: "Invented A", modified: new Date(NOW.getTime() - 120_000), gitBranch: "main", file: "a.jsonl" },
+    { id: SID2, cwd: "D:\\nowhere\\other", title: "Invented B", modified: NOW, file: "b.jsonl" },
+  ];
+}
+
+test("loadItems: Claude sessions enabled go last, with the max passed to the loader", async () => {
+  const maxes: number[] = [];
+  const { items, warnings } = await loadItems(
+    fakeClient(),
+    { ...CONFIG, otherSessions: false, claudeSessions: true, claudeSessionsMax: 7 },
+    { HERDR_SOCKET_PATH: FZF_SOCK },
+    {
+      claudeSessions: async (max) => {
+        maxes.push(max);
+        return sessionsFixture();
+      },
+      now: () => NOW,
+    },
+  );
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(maxes, [7]);
+  assertUniqueIds(items);
+  assert.deepEqual(items.slice(-2).map((i) => [i.kind, i.id]), [["claude", SID1], ["claude", SID2]]);
+  assert.equal(items[items.length - 2]?.detail, `HERDR-PLUGIN-FZF · 2m · main · ${FZF_CWD.toUpperCase()}\\`);
+});
+
+test("loadItems: Claude sessions disabled never call the loader", async () => {
+  let called = false;
+  const { items } = await loadItems(fakeClient(), { ...CONFIG, claudeSessions: false }, { HERDR_SOCKET_PATH: FZF_SOCK }, {
+    claudeSessions: async () => {
+      called = true;
+      return sessionsFixture();
+    },
+  });
+  assert.equal(called, false);
+  assert.ok(!items.some((i) => i.kind === "claude"));
+});
+
+test("loadItems: a failing Claude loader is a warning, the rest still loads", async () => {
+  const { items, warnings } = await loadItems(fakeClient(), { ...CONFIG, otherSessions: false, claudeSessions: true }, { HERDR_SOCKET_PATH: FZF_SOCK }, {
+    claudeSessions: async () => {
+      throw new Error("EACCES: invented failure");
+    },
+  });
+  assert.deepEqual(warnings, ["claude sessions: EACCES: invented failure"]);
+  assert.ok(items.some((i) => i.kind === "workspace"));
+  assert.ok(!items.some((i) => i.kind === "claude"));
+});
+
+test("loadItems: the default Claude loader reads CLAUDE_CONFIG_DIR, missing folder gives no items", async () => {
+  const cfg = path.join(tmp, "claude-config-missing");
+  const { items, warnings } = await loadItems(fakeClient(), { ...CONFIG, otherSessions: false, claudeSessions: true }, {
+    HERDR_SOCKET_PATH: FZF_SOCK,
+    CLAUDE_CONFIG_DIR: cfg,
+  });
+  assert.deepEqual(warnings, []);
+  assert.ok(!items.some((i) => i.kind === "claude"));
+});
+
+test("claudeSessionItems: workspace_id when a pane of the snapshot is in the folder", () => {
+  const items = claudeSessionItems(sessionsFixture(), snap, NOW, "win32");
+  assert.equal(items[0]?.target.workspace_id, "w1", "case and trailing separator ignored on Windows");
+  assert.equal(items[1]?.target.workspace_id, undefined);
+  assert.deepEqual(claudeSessionItems(sessionsFixture(), null, NOW, "win32").map((i) => i.target.workspace_id), [undefined, undefined]);
+  assert.equal(claudeSessionItems(sessionsFixture(), snap, NOW, "linux")[0]?.target.workspace_id, undefined, "case-sensitive elsewhere");
 });

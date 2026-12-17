@@ -8,6 +8,7 @@ const SCOPE_LETTERS: Readonly<Record<string, Scope>> = {
   p: "pane",
   a: "agent",
   d: "project", // d = directory
+  c: "claude",
 };
 
 /**

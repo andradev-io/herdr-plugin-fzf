@@ -120,6 +120,13 @@ export interface WorkspaceCreated {
   root_pane: PaneInfo;
 }
 
+/** `tab create` result. UNVERIFIED: not recorded in fixtures; assumed to mirror `workspace_created`. */
+export interface TabCreated {
+  type?: string;
+  tab?: TabInfo;
+  root_pane?: PaneInfo;
+}
+
 /**
  * UNVERIFIED: the notification command. API-NOTES section 4 names
  * `herdr notification show "<text>"` as the way to show a message, but the
@@ -343,6 +350,16 @@ export class Herdr {
 
   createWorkspace(opts: { cwd: string; label: string }): Promise<WorkspaceCreated> {
     return this.json<WorkspaceCreated>(["workspace", "create", "--cwd", opts.cwd, "--label", opts.label, "--focus"]);
+  }
+
+  /** New tab in a workspace; the result carries the new root pane (`root_pane.pane_id`). */
+  createTab(opts: { workspaceId: string; cwd: string; label: string }): Promise<TabCreated> {
+    return this.json<TabCreated>(["tab", "create", "--workspace", opts.workspaceId, "--cwd", opts.cwd, "--label", opts.label, "--focus"]);
+  }
+
+  /** Types `command` into a pane's shell and presses Enter (`pane run`). */
+  async runInPane(paneId: string, command: string): Promise<void> {
+    await this.exec(["pane", "run", paneId, command]);
   }
 
   async notify(text: string): Promise<void> {

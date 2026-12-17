@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { attachHint, runAction, type ActionClient } from "./actions.js";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { attachHint, resumeCommand, rootPaneId, runAction, type ActionClient } from "./actions.js";
 import { Herdr, HerdrError } from "./herdr.js";
 import type { Item, Kind } from "./types.js";
 
@@ -26,8 +29,13 @@ function fake(fail: Record<string, Error> = {}): { client: ActionClient; calls: 
       focusPane: (id) => rec("focusPane", id),
       createWorkspace: async (opts) => {
         await rec("createWorkspace", opts);
-        return { type: "workspace_created" };
+        return { type: "workspace_created", root_pane: { pane_id: "w9:p1" } };
       },
+      createTab: async (opts) => {
+        await rec("createTab", opts);
+        return { type: "tab_created", root_pane: { pane_id: "w1:p9" } };
+      },
+      runInPane: (id, command) => rec("runInPane", id, command),
       notify: (text) => rec("notify", text),
       withSession: (name) => make(name),
     };
@@ -171,4 +179,90 @@ test("errors become ok false with code and message; runAction never throws", asy
   assert.equal(m.ok, false);
   assert.match(m.message ?? "", /no tab_id/);
   assert.deepEqual(missing.calls, []);
+});
+
+// ---- claude: resume a saved conversation ----
+
+const SID = "0f8fad5b-d9cb-469f-a165-70867728950e";
+
+function claudeDir(): string {
+  return fs.mkdtempSync(path.join(os.tmpdir(), "herdr-fzf-resume-"));
+}
+
+test("claude with a matching workspace: new tab there, then claude --resume in its pane", async () => {
+  const cwd = claudeDir();
+  try {
+    const { client, calls } = fake();
+    const r = await runAction(item("claude", { session_id: SID, cwd, workspace_id: "w1", file: "/f.jsonl" }), client);
+    assert.deepEqual(r, { ok: true });
+    assert.deepEqual(calls, [
+      [null, "createTab", { workspaceId: "w1", cwd, label: "claude" }],
+      [null, "runInPane", "w1:p9", `claude --resume ${SID}`],
+    ]);
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("claude without a workspace: new workspace named after the folder", async () => {
+  const parent = claudeDir();
+  const cwd = path.join(parent, "invented-proj");
+  fs.mkdirSync(cwd);
+  try {
+    const { client, calls } = fake();
+    assert.deepEqual(await runAction(item("claude", { session_id: SID, cwd }), client), { ok: true });
+    assert.deepEqual(calls, [
+      [null, "createWorkspace", { cwd, label: "invented-proj" }],
+      [null, "runInPane", "w9:p1", `claude --resume ${SID}`],
+    ]);
+  } finally {
+    fs.rmSync(parent, { recursive: true, force: true });
+  }
+});
+
+test("claude: missing folder and invalid session ids create nothing", async () => {
+  const cwd = claudeDir();
+  try {
+    const gone = fake();
+    const missing = path.join(cwd, "deleted-folder");
+    const r = await runAction(item("claude", { session_id: SID, cwd: missing }), gone.client);
+    assert.deepEqual(r, { ok: false, message: `folder no longer exists: ${missing}` });
+    assert.deepEqual(gone.calls, []);
+    for (const bad of ["not-a-uuid", `${SID} && del x`, `${SID}\n`, "--help", ""]) {
+      const f = fake();
+      const res = await runAction(item("claude", { session_id: bad, cwd }), f.client);
+      assert.equal(res.ok, false, JSON.stringify(bad));
+      assert.deepEqual(f.calls, [], JSON.stringify(bad));
+    }
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("claude: no pane id in the create result, or a failing run, is ok false", async () => {
+  const cwd = claudeDir();
+  try {
+    const { client, calls } = fake();
+    const noPane: ActionClient = { ...client, createWorkspace: async () => ({ type: "workspace_created" }) };
+    const r = await runAction(item("claude", { session_id: SID, cwd }), noPane);
+    assert.equal(r.ok, false);
+    assert.match(r.message ?? "", /no pane id/);
+    assert.ok(r.message?.includes(`claude --resume ${SID}`));
+    assert.deepEqual(calls, []);
+    const failing = fake({ runInPane: herdrErr("pane_not_found", "pane w9:p1 not found") });
+    assert.deepEqual(await runAction(item("claude", { session_id: SID, cwd }), failing.client), {
+      ok: false,
+      message: "pane_not_found: pane w9:p1 not found",
+    });
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("rootPaneId and resumeCommand", () => {
+  assert.equal(rootPaneId({ root_pane: { pane_id: "w3:p1" } }), "w3:p1");
+  for (const v of [undefined, null, "x", {}, { root_pane: null }, { root_pane: { pane_id: 3 } }, { root_pane: { pane_id: "" } }]) {
+    assert.equal(rootPaneId(v), undefined);
+  }
+  assert.equal(resumeCommand(SID), `claude --resume ${SID}`);
 });

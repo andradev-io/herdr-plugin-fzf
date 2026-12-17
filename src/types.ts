@@ -1,6 +1,6 @@
-export type Kind = "session" | "workspace" | "tab" | "pane" | "agent" | "project";
+export type Kind = "session" | "workspace" | "tab" | "pane" | "agent" | "project" | "claude";
 export type Scope = "all" | Kind;
-export const SCOPES: readonly Scope[] = ["all", "session", "workspace", "tab", "pane", "agent", "project"];
+export const SCOPES: readonly Scope[] = ["all", "session", "workspace", "tab", "pane", "agent", "project", "claude"];
 export interface Item {
   kind: Kind;
   id: string;        // unique within its kind

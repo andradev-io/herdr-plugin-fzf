@@ -9,7 +9,23 @@
 //   - gap between matched chars: GAP_START, then GAP_EXTENSION per extra skipped char
 //   - term starting later in the text: small leading penalty, capped
 //   - a term matched as one contiguous substring: BONUS_EXACT (so it beats any scattered match)
-// `rank` breaks equal scores by shorter key, then by input order.
+// `rank` and `rankItems` break equal scores by shorter key, then by input order.
+//
+// Query syntax (fzf extended search). Whitespace splits the query into terms, all ANDed:
+//   abc     fuzzy subsequence
+//   'abc    exact substring (everything after the quote is literal, so `'^a` finds "^a")
+//   ^abc    text starts with abc          abc$    text ends with abc
+//   ^abc$   text equals abc
+//   !abc    text does NOT contain abc     !^abc / !abc$ / !^abc$ / !'abc  negated forms
+// Smart case per term: case-insensitive unless the term (operators stripped) has an uppercase letter.
+// An operator with nothing after it (`'`, `!`, `^`, `$`, `!^`, `^$`) is ignored while being typed.
+// Negated terms only exclude: no score, no positions. Exact, prefix, suffix and equal terms score
+// like a contiguous fuzzy match (BONUS_EXACT included). A fuzzy term cannot start with a literal
+// `'`, `!` or `^`, nor end with a literal `$`; quote it with `'` to search for those characters.
+//
+// Names first (`rankItems`): each positive term is matched against the label first; a label match
+// earns LABEL_BONUS. Only when the label does not match is the term matched against the full key
+// `label + "  " + detail`. Positions always index into that full key.
 
 export interface FuzzyMatch {
   score: number;
@@ -20,6 +36,20 @@ export interface Ranked<T> {
   item: T;
   score: number;
   positions: number[];
+}
+
+/** The two parts of a row: its name and its secondary text. */
+export interface ItemParts {
+  label: string;
+  detail: string;
+}
+
+/**
+ * The full match key of a row: `label`, plus two spaces and `detail` when there is one.
+ * Positions returned by `rankItems` index into this string.
+ */
+export function partsKey(parts: ItemParts): string {
+  return parts.detail ? parts.label + "  " + parts.detail : parts.label;
 }
 
 const SCORE_MATCH = 16;
@@ -33,11 +63,24 @@ const BONUS_EXACT = 24;
 const LEADING_CAP = 24;
 const DP_MAX_TEXT = 500;
 const NEG = -1_000_000_000;
+/**
+ * Added per term matched inside the label. A term's own score is bounded by about 28 * its
+ * length + 28 above and minus (key length + 6) below, so the whole raw score of a query stays
+ * far below 2^20 for any realistic key and query. One label term therefore outweighs any spread
+ * of raw scores: for the same term a label match always beats a detail-only match, and a row
+ * with two terms in its label always beats a row with one.
+ */
+const LABEL_BONUS = 1 << 20;
+
+type TermKind = "fuzzy" | "exact" | "prefix" | "suffix" | "equal";
 
 interface Term {
-  /** Term as typed (case-sensitive) or lower-cased (case-insensitive). */
+  /** Term text without operators, as typed (case-sensitive) or lower-cased (case-insensitive). */
   readonly chars: string;
   readonly caseSensitive: boolean;
+  readonly kind: TermKind;
+  /** `!` terms exclude rows; they never score. */
+  readonly negate: boolean;
 }
 
 // Reusable scratch buffers, grown on demand, to avoid per-call allocation.
@@ -47,13 +90,40 @@ let bonusBuf = new Int8Array(256);
 let loBuf = new Int32Array(32);
 let hiBuf = new Int32Array(32);
 
+/** One whitespace-free term with its operators; null when nothing is left to search for. */
+function parseTerm(raw: string): Term | null {
+  let text = raw;
+  let negate = false;
+  let kind: TermKind = "fuzzy";
+  if (text.startsWith("!")) {
+    negate = true;
+    kind = "exact";
+    text = text.slice(1);
+  }
+  if (text.startsWith("'")) {
+    kind = "exact";
+    text = text.slice(1);
+  } else {
+    const start = text.startsWith("^");
+    if (start) text = text.slice(1);
+    const end = text.endsWith("$");
+    if (end) text = text.slice(0, -1);
+    if (start && end) kind = "equal";
+    else if (start) kind = "prefix";
+    else if (end) kind = "suffix";
+  }
+  if (text.length === 0) return null; // half-typed operator
+  const lower = text.toLowerCase();
+  const caseSensitive = lower !== text;
+  return { chars: caseSensitive ? text : lower, caseSensitive, kind, negate };
+}
+
 function parseQuery(query: string): Term[] {
   const terms: Term[] = [];
   for (const raw of query.split(/\s+/)) {
     if (raw.length === 0) continue;
-    const lower = raw.toLowerCase();
-    const caseSensitive = lower !== raw;
-    terms.push({ chars: caseSensitive ? raw : lower, caseSensitive });
+    const term = parseTerm(raw);
+    if (term !== null) terms.push(term);
   }
   return terms;
 }
@@ -153,12 +223,66 @@ function pathScore(pos: Int32Array, m: number, bonus: Int8Array): number {
   return s;
 }
 
-/** Best match of one term; pushes positions into `out`. Returns score or null. */
-function matchTerm(term: Term, text: string, folded: string, bonus: Int8Array, out: number[]): number | null {
-  const hay = term.caseSensitive ? text : folded;
+/**
+ * Best contiguous match of an exact / prefix / suffix / equal term within `hay[0, n)`;
+ * pushes positions into `out`. Returns score or null (pushing nothing).
+ */
+function matchFixed(term: Term, hay: string, n: number, bonus: Int8Array, out: number[]): number | null {
   const pat = term.chars;
   const m = pat.length;
-  const n = hay.length;
+  if (m > n) return null;
+  let start = -1;
+  let best = NEG;
+  switch (term.kind) {
+    case "prefix":
+      if (hay.startsWith(pat)) start = 0;
+      break;
+    case "suffix":
+      if (hay.startsWith(pat, n - m)) start = n - m;
+      break;
+    case "equal":
+      if (m === n && hay.startsWith(pat)) start = 0;
+      break;
+    default: {
+      let at = hay.indexOf(pat);
+      while (at !== -1 && at + m <= n) {
+        const s = contiguousScore(at, m, bonus);
+        if (s > best) {
+          best = s;
+          start = at;
+        }
+        at = hay.indexOf(pat, at + 1);
+      }
+    }
+  }
+  if (start < 0) return null;
+  return emitExact(start, m, contiguousScore(start, m, bonus) + BONUS_EXACT, out);
+}
+
+/** True when a negated term's text occurs in `hay` the way its operators say. */
+function excludes(term: Term, hay: string): boolean {
+  const pat = term.chars;
+  switch (term.kind) {
+    case "prefix":
+      return hay.startsWith(pat);
+    case "suffix":
+      return hay.endsWith(pat);
+    case "equal":
+      return hay === pat;
+    default:
+      return hay.includes(pat);
+  }
+}
+
+/**
+ * Best match of one positive term within the first `n` chars of the text; pushes positions
+ * into `out`. Returns score or null (pushing nothing).
+ */
+function matchTerm(term: Term, text: string, folded: string, bonus: Int8Array, out: number[], n: number): number | null {
+  const hay = term.caseSensitive ? text : folded;
+  if (term.kind !== "fuzzy") return matchFixed(term, hay, n, bonus, out);
+  const pat = term.chars;
+  const m = pat.length;
   if (m > n) return null;
   ensureRows(m);
   const lo = loBuf;
@@ -185,7 +309,7 @@ function matchTerm(term: Term, text: string, folded: string, bonus: Int8Array, o
   let exactStart = -1;
   if (m > 1) {
     let at = hay.indexOf(pat);
-    while (at !== -1) {
+    while (at !== -1 && at + m <= n) {
       const s = contiguousScore(at, m, bonus) + BONUS_EXACT;
       if (s > exactScore) {
         exactScore = s;
@@ -297,23 +421,45 @@ function emitExact(start: number, m: number, score: number, out: number[]): numb
   return score;
 }
 
-function matchTerms(terms: readonly Term[], text: string): FuzzyMatch | null {
+/**
+ * Matches every term against `text`. With `labelLen >= 0`, `text[0, labelLen)` is the label:
+ * each positive term tries it first (plus LABEL_BONUS) and falls back to the whole text.
+ * With `labelLen < 0` the text is matched as one string, without any bonus.
+ */
+function matchTerms(terms: readonly Term[], text: string, labelLen: number): FuzzyMatch | null {
   if (terms.length === 0) return { score: 0, positions: [] };
+  const n = text.length;
   // Quick reject before any per-text setup.
+  let positives = 0;
+  let needsFold = false;
   for (const term of terms) {
-    if (term.chars.length > text.length) return null;
+    if (!term.caseSensitive) needsFold = true;
+    if (term.negate) continue;
+    if (term.chars.length > n) return null;
+    positives++;
   }
-  const needsFold = terms.some((t) => !t.caseSensitive);
   const folded = needsFold ? foldCase(text) : text;
+  for (const term of terms) {
+    if (term.negate && excludes(term, term.caseSensitive ? text : folded)) return null;
+  }
+  if (positives === 0) return { score: 0, positions: [] };
+  // The label is a prefix of the text, so the text's bonus table serves both.
   const bonus = fillBonus(text);
+  const splitLabel = labelLen >= 0;
   const raw: number[] = [];
   let total = 0;
   for (const term of terms) {
-    const s = matchTerm(term, text, folded, bonus, raw);
+    if (term.negate) continue;
+    let s: number | null = null;
+    if (splitLabel) {
+      s = matchTerm(term, text, folded, bonus, raw, labelLen);
+      if (s !== null) s += LABEL_BONUS;
+    }
+    if (s === null && (!splitLabel || labelLen < n)) s = matchTerm(term, text, folded, bonus, raw, n);
     if (s === null) return null;
     total += s;
   }
-  if (terms.length === 1) return { score: total, positions: raw };
+  if (positives === 1) return { score: total, positions: raw };
   raw.sort((a, b) => a - b);
   const positions: number[] = [];
   let last = -1;
@@ -325,21 +471,44 @@ function matchTerms(terms: readonly Term[], text: string): FuzzyMatch | null {
 }
 
 export function fuzzyMatch(query: string, text: string): FuzzyMatch | null {
-  return matchTerms(parseQuery(query), text);
+  return matchTerms(parseQuery(query), text, -1);
 }
 
-export function rank<T>(query: string, items: readonly T[], key: (item: T) => string): Ranked<T>[] {
+/** Shared ranking loop. `textOf` returns the full key and the label length (-1: no label split). */
+function rankWith<T>(
+  query: string,
+  items: readonly T[],
+  textOf: (item: T) => { text: string; labelLen: number },
+): Ranked<T>[] {
   const terms = parseQuery(query);
+  const positive = terms.some((t) => !t.negate);
   if (terms.length === 0) {
     return items.map((item) => ({ item, score: 0, positions: [] }));
   }
-  const hits: { r: Ranked<T>; len: number; index: number }[] = [];
+  const hits: { r: Ranked<T>; lab: number; len: number; index: number }[] = [];
   for (let index = 0; index < items.length; index++) {
     const item = items[index] as T;
-    const text = key(item);
-    const m = matchTerms(terms, text);
-    if (m !== null) hits.push({ r: { item, score: m.score, positions: m.positions }, len: text.length, index });
+    const { text, labelLen } = textOf(item);
+    const m = matchTerms(terms, text, labelLen);
+    if (m !== null) hits.push({ r: { item, score: m.score, positions: m.positions }, lab: labelLen, len: text.length, index });
   }
-  hits.sort((a, b) => b.r.score - a.r.score || a.len - b.len || a.index - b.index);
+  // Only negated terms: every surviving row keeps its input order.
+  if (positive) hits.sort((a, b) => b.r.score - a.r.score || a.lab - b.lab || a.len - b.len || a.index - b.index);
   return hits.map((h) => h.r);
+}
+
+/** Ranks items on one string per item. Matches anywhere in it count the same. */
+export function rank<T>(query: string, items: readonly T[], key: (item: T) => string): Ranked<T>[] {
+  return rankWith(query, items, (item) => ({ text: key(item), labelLen: -1 }));
+}
+
+/**
+ * Ranks items on their name first: a term found in `label` outranks the same term found only
+ * in `detail`. Positions index into `partsKey(parts(item))`.
+ */
+export function rankItems<T>(query: string, items: readonly T[], parts: (item: T) => ItemParts): Ranked<T>[] {
+  return rankWith(query, items, (item) => {
+    const p = parts(item);
+    return { text: partsKey(p), labelLen: p.label.length };
+  });
 }

@@ -8,6 +8,8 @@ export interface Config {
   projectDepth: number;
   preview: boolean;
   otherSessions: boolean;
+  claudeSessions: boolean;
+  claudeSessionsMax: number;
 }
 
 export const DEFAULT_CONFIG: Readonly<Config> = Object.freeze({
@@ -15,10 +17,14 @@ export const DEFAULT_CONFIG: Readonly<Config> = Object.freeze({
   projectDepth: 1,
   preview: true,
   otherSessions: true,
+  claudeSessions: true,
+  claudeSessionsMax: 50,
 });
 
 export const MIN_DEPTH = 1;
 export const MAX_DEPTH = 4;
+export const MIN_CLAUDE_MAX = 1;
+export const MAX_CLAUDE_MAX = 500;
 
 export interface LoadedConfig {
   config: Config;
@@ -41,6 +47,10 @@ export function expandHome(p: string, home: string): string {
 
 export function clampDepth(n: number): number {
   return Math.min(MAX_DEPTH, Math.max(MIN_DEPTH, Math.trunc(n)));
+}
+
+export function clampClaudeMax(n: number): number {
+  return Math.min(MAX_CLAUDE_MAX, Math.max(MIN_CLAUDE_MAX, Math.trunc(n)));
 }
 
 /** Validates a parsed config value field by field; wrong fields fall back to their default. */
@@ -72,6 +82,15 @@ export function parseConfig(raw: unknown, home: string): { config: Config; probl
   if ("otherSessions" in o) {
     if (typeof o.otherSessions === "boolean") config.otherSessions = o.otherSessions;
     else problems.push("otherSessions must be true or false");
+  }
+  if ("claudeSessions" in o) {
+    if (typeof o.claudeSessions === "boolean") config.claudeSessions = o.claudeSessions;
+    else problems.push("claudeSessions must be true or false");
+  }
+  if ("claudeSessionsMax" in o) {
+    const v = o.claudeSessionsMax;
+    if (typeof v === "number" && Number.isFinite(v)) config.claudeSessionsMax = clampClaudeMax(v);
+    else problems.push("claudeSessionsMax must be a number");
   }
   return { config, problems };
 }

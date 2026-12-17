@@ -150,7 +150,7 @@ test("tab/shift-tab cycle the Tab scope and reset the selection", () => {
   assert.equal(s.tabScope, "session");
   assert.equal(s.selected, 0);
   assert.deepEqual(labels(s), ["default"]);
-  s = run(s, key("shift-tab"), key("shift-tab"));
+  s = run(s, key("shift-tab"), key("shift-tab"), key("shift-tab"));
   assert.equal(s.tabScope, "project");
   assert.deepEqual(labels(s), ["fzf"]);
 });
@@ -275,6 +275,31 @@ test("toView positions line up with the item key", () => {
   }
   assert.equal(itemKey(item("tab", "x", "lbl", "")), "lbl");
   assert.equal(itemKey(item("tab", "x", "lbl", "det")), "lbl  det");
+});
+
+test("typing a query ranks a label match above a detail match", () => {
+  const rows = [
+    item("pane", "w2:p3", "api", "w2:p3 · api · 1 · C:\\Users\\alice\\repos\\api"),
+    item("pane", "w1:p1", "alice", "w1:p1 · alice · 1 · C:\\Users\\alice"),
+  ];
+  const s = run(initState({ items: rows }), ch("v"), ch("i"), ch("n"));
+  assert.deepEqual(labels(s), ["alice", "api"]);
+  assert.deepEqual(s.results[0]?.positions, [0, 1, 2]);
+  const apiKey = itemKey(rows[0] as Item);
+  const apiPos = s.results[1]?.positions ?? [];
+  assert.equal(apiPos.map((p) => apiKey[p]).join("").toLowerCase(), "vin");
+  assert.ok(apiPos.every((p) => p >= "api  ".length));
+});
+
+test("query operators work through step", () => {
+  let s = run(initState({ items: ITEMS }), ch("'alp !tab"));
+  assert.deepEqual(labels(s).sort(), ["editor", "shell"]); // "alpha" has "2 tabs"
+  s = run(initState({ items: ITEMS }), ch("^rev"));
+  assert.deepEqual(labels(s), ["reviewer"]);
+  s = run(initState({ items: ITEMS }), ch("!"));
+  assert.deepEqual(labels(s), ITEMS.map((i) => i.label)); // half-typed operator ignored
+  s = run(initState({ items: ITEMS }), ch("w !beta"));
+  assert.deepEqual(labels(s), ["alpha"]); // scope prefix and negation together
 });
 
 test("parseScope and warningMessage", () => {

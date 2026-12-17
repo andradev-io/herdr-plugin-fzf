@@ -1,6 +1,7 @@
 // Preview loading for the selected item: debounced, cached per source key, stale results dropped.
 import fs, { type FileHandle } from "node:fs/promises";
 import path from "node:path";
+import { claudePreviewLines } from "./claude.js";
 import type { Item } from "./types.js";
 
 /** Where an item's preview comes from. Items with the same `key` share one cache entry. */
@@ -185,9 +186,15 @@ export interface PreviewClient {
 
 /**
  * Preview source of an item: the visible screen of `target.preview_pane_id` (read through
- * the item's own session when it has one), or the README of a project folder.
+ * the item's own session when it has one), the README of a project folder, or the last
+ * user prompts of a saved Claude conversation (bounded tail read of `target.file`).
  */
 export function itemPreviewSource(item: Item, client: PreviewClient): PreviewSource | null {
+  if (item.kind === "claude") {
+    const file = item.target.file;
+    if (!file) return null;
+    return { key: `claude:${file}`, load: () => claudePreviewLines(file) };
+  }
   if (item.kind === "project") {
     const dir = item.target.path;
     if (!dir) return null;

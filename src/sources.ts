@@ -1,6 +1,8 @@
 // Builds picker Items from Herdr snapshots, the session list and project folders.
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
+import { claudeItems, claudeProjectsDir, listClaudeSessions, type ClaudeSession } from "./claude.js";
 import type { Config } from "./config.js";
 import type { SessionList, SessionSnapshot, TabInfo } from "./herdr.js";
 import type { Item } from "./types.js";
@@ -103,12 +105,15 @@ export function snapshotItems(snapshot: SessionSnapshot, opts: { session?: strin
   }
 
   for (const a of agents) {
+    // Label: the agent's name, else its kind and the folder it runs in ("claude herdr-plugin-fzf").
     const kindName = nonEmpty(a.agent) ?? nonEmpty(a.display_agent);
+    const cwd = nonEmpty(a.cwd) ?? nonEmpty(paneById.get(a.pane_id)?.cwd);
+    const unnamed = [kindName, cwd === undefined ? undefined : lastSegment(cwd)].filter((x): x is string => x !== undefined).join(" ");
     items.push({
       kind: "agent",
       id: prefix + a.pane_id,
-      label: nonEmpty(a.name) ?? kindName ?? a.pane_id,
-      detail: joinDetail(session, [kindName, nonEmpty(a.agent_status), wsLabel.get(a.workspace_id) ?? a.workspace_id]),
+      label: nonEmpty(a.name) ?? (unnamed === "" ? a.pane_id : unnamed),
+      detail: joinDetail(session, [kindName, nonEmpty(a.agent_status) ?? "unknown", wsLabel.get(a.workspace_id) ?? a.workspace_id]),
       target: withSession({
         workspace_id: a.workspace_id,
         tab_id: a.tab_id,
@@ -183,7 +188,8 @@ export function pathKey(p: string, platform: NodeJS.Platform = process.platform)
   return platform === "win32" ? k.toLowerCase() : k;
 }
 
-export function projectItems(dirs: readonly string[], snapshot: SessionSnapshot | null | undefined, platform: NodeJS.Platform = process.platform): Item[] {
+/** pathKey of every pane cwd -> the first workspace that has a pane there. */
+function workspaceByCwd(snapshot: SessionSnapshot | null | undefined, platform: NodeJS.Platform): Map<string, string> {
   const byCwd = new Map<string, string>();
   for (const p of snapshot?.panes ?? []) {
     const cwd = nonEmpty(p.cwd);
@@ -191,6 +197,11 @@ export function projectItems(dirs: readonly string[], snapshot: SessionSnapshot 
     const key = pathKey(cwd, platform);
     if (!byCwd.has(key)) byCwd.set(key, p.workspace_id);
   }
+  return byCwd;
+}
+
+export function projectItems(dirs: readonly string[], snapshot: SessionSnapshot | null | undefined, platform: NodeJS.Platform = process.platform): Item[] {
+  const byCwd = workspaceByCwd(snapshot, platform);
   return dirs.map((dir) => {
     const target: Record<string, string> = { path: dir };
     const ws = byCwd.get(pathKey(dir, platform));
@@ -199,16 +210,48 @@ export function projectItems(dirs: readonly string[], snapshot: SessionSnapshot 
   });
 }
 
+/**
+ * Claude session items with `target.workspace_id` set when an open workspace of the current
+ * session has a pane in the conversation's folder (Enter then opens a tab there).
+ */
+export function claudeSessionItems(
+  sessions: readonly ClaudeSession[],
+  snapshot: SessionSnapshot | null | undefined,
+  now: Date,
+  platform: NodeJS.Platform = process.platform,
+): Item[] {
+  const byCwd = workspaceByCwd(snapshot, platform);
+  return claudeItems(sessions, now).map((it) => {
+    const ws = byCwd.get(pathKey(it.target.cwd ?? "", platform));
+    return ws === undefined ? it : { ...it, target: { ...it.target, workspace_id: ws } };
+  });
+}
+
+/** Injected edges of loadItems; the defaults read the real Claude config folder. */
+export interface LoadDeps {
+  claudeSessions?: (max: number) => Promise<ClaudeSession[]>;
+  now?: () => Date;
+  home?: string;
+}
+
 function errText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-export async function loadItems(herdr: SourceClient, config: Config, env: NodeJS.ProcessEnv): Promise<{ items: Item[]; warnings: string[] }> {
+export async function loadItems(
+  herdr: SourceClient,
+  config: Config,
+  env: NodeJS.ProcessEnv,
+  deps: LoadDeps = {},
+): Promise<{ items: Item[]; warnings: string[] }> {
   const warnings: string[] = [];
-  const [snapR, listR, projR] = await Promise.allSettled([
+  const loadClaude =
+    deps.claudeSessions ?? ((max: number) => listClaudeSessions(claudeProjectsDir(env, deps.home ?? os.homedir()), { max }));
+  const [snapR, listR, projR, claudeR] = await Promise.allSettled([
     herdr.snapshot(),
     herdr.sessionList(),
     findProjects(config.projectRoots, config.projectDepth),
+    config.claudeSessions ? loadClaude(config.claudeSessionsMax) : Promise.resolve([]),
   ]);
 
   const snapshot = snapR.status === "fulfilled" ? snapR.value : null;
@@ -217,6 +260,8 @@ export async function loadItems(herdr: SourceClient, config: Config, env: NodeJS
   if (listR.status === "rejected") warnings.push(`session list: ${errText(listR.reason)}`);
   const dirs = projR.status === "fulfilled" ? projR.value : [];
   if (projR.status === "rejected") warnings.push(`projects: ${errText(projR.reason)}`);
+  const claude = claudeR.status === "fulfilled" ? claudeR.value : [];
+  if (claudeR.status === "rejected") warnings.push(`claude sessions: ${errText(claudeR.reason)}`);
 
   const sessions = sessionItems(list, env.HERDR_SOCKET_PATH);
   // Current session: socket match, else HERDR_SESSION, else (outside Herdr) the default session the CLI talks to.
@@ -241,6 +286,7 @@ export async function loadItems(herdr: SourceClient, config: Config, env: NodeJS
     ...otherItems,
     ...sessions,
     ...projectItems(dirs, snapshot),
+    ...claudeSessionItems(claude, snapshot, (deps.now ?? (() => new Date()))()),
   ];
   return { items, warnings };
 }

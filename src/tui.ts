@@ -467,6 +467,7 @@ const KIND_TAGS: Readonly<Record<Kind, string>> = {
   pane: "pan",
   agent: "agt",
   project: "dir",
+  claude: "cld",
 };
 
 /** Key hints in priority order; the footer drops them from the end when space is short. */
