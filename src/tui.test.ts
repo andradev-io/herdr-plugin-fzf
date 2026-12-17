@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   clampOffset,
+  frameSequence,
   ESCAPE_TIMEOUT_MS,
   KeyReader,
   listRows,
@@ -409,4 +410,20 @@ test("render: colour output still fits and uses escapes", () => {
   const lines = render(s, { cols: 80, rows: 24 }, { color: true });
   assert.ok(hasEscape(lines));
   assert.ok(lines[2]!.includes("\x1b[0;7m"), "selected row in reverse video");
+});
+
+// --- frameSequence -----------------------------------------------------------
+
+test("frameSequence: a full-height frame does not clear below (the clear would erase the footer row)", () => {
+  // Seen in Herdr: the cursor move to row rows+1 is clamped to the last row, then ESC[J erased the footer.
+  const size = { cols: 20, rows: 3 };
+  const out = frameSequence(["> q", "row", "1/1 footer"], size, 2);
+  assert.ok(out.includes("\x1b[3;1H1/1 footer"), "footer drawn on the last row");
+  assert.ok(!out.includes("\x1b[J"), "no clear-to-end after a full frame");
+});
+
+test("frameSequence: a shorter frame clears the rows below it", () => {
+  const out = frameSequence(["> q", "footer"], { cols: 20, rows: 5 }, 2);
+  assert.ok(out.includes("\x1b[3;1H\x1b[J"));
+  assert.ok(out.endsWith("\x1b[1;3H\x1b[?25h\x1b[?2026l"), "cursor at the end of the prompt");
 });

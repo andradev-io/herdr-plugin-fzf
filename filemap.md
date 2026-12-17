@@ -10,6 +10,7 @@
 - `package-lock.json` — npm lockfile, used by `npm ci` in plugin builds; regenerate via `npm install`
 - `tsconfig.json` — compiler settings (strict, NodeNext, src -> dist)
 - `.gitignore` — ignores node_modules, dist, logs
+- `README.md` — end-user docs: install, setup, keys, scopes, config, platform status
 - `LICENSE` — MIT license
 - `src/` — TypeScript sources, compiled to `dist/`
 - `src/open.ts` — open/open-projects action: `openArgs` + `runOpen`, plugin pane open picker; ui_busy exits 0
@@ -22,7 +23,7 @@
 - `src/types.ts` — shared Item / Kind / Scope / SCOPES contract
 - `src/query.ts` — scope-prefix query parsing (`s `/`w `/`t `/`p `/`a `/`d `), scope cycling
 - `src/fuzzy.ts` — pure fuzzy scorer: `fuzzyMatch(query, text)` gives score and matched positions; `rank(query, items, key)` gives matches sorted by score
-- `src/tui.ts` — pure key parser + frame renderer, thin raw-mode `Terminal` (alt screen, restore on exit); KeyReader buffers split escape sequences (30 ms lone Esc)
+- `src/tui.ts` — pure key parser + frame renderer, thin raw-mode `Terminal` (alt screen, restore on exit); KeyReader buffers split escape sequences (30 ms lone Esc); `frameSequence` builds the draw bytes (no clear-below on a full frame)
 - `src/herdr.ts` — Herdr client: async CLI exec/json with --session, HerdrError, raw socket request (named pipe on win32), typed helpers and snapshot types
 - `src/config.ts` — loadConfig(HERDR_PLUGIN_CONFIG_DIR): starter config.json, per-field fallback with one-line warning, depth clamp 1..4, expandHome
 - `src/sources.ts` — Item builders (snapshot, sessions, projects), findProjects folder scan, loadItems parallel loader with warnings

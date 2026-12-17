@@ -679,16 +679,7 @@ export class Terminal {
    */
   draw(lines: string[], cursorCol?: number): void {
     if (!this.started || this.stopped) return;
-    const { cols } = this.size();
-    let out = "\x1b[?2026h\x1b[?25l"; // synchronized update (ignored where unsupported)
-    lines.forEach((line, i) => {
-      out += `\x1b[${i + 1};1H${line}\x1b[0m`;
-      if (visibleWidth(line) < cols) out += "\x1b[K";
-    });
-    out += `\x1b[${lines.length + 1};1H\x1b[J`;
-    const col = cursorCol ?? guessPromptEnd(lines[0] ?? "");
-    out += `\x1b[1;${Math.max(1, Math.min(cols, col + 1))}H\x1b[?25h\x1b[?2026l`;
-    this.output.write(out);
+    this.output.write(frameSequence(lines, this.size(), cursorCol));
   }
 
   private writeNow(s: string): void {
@@ -711,6 +702,24 @@ export class Terminal {
     this.stop();
     process.exit(signal === "SIGHUP" ? 129 : 143);
   };
+}
+
+/**
+ * The bytes `Terminal.draw` writes for a frame. Rows below the frame are cleared only when the
+ * frame is shorter than the screen: on a full frame the cursor move past the last row is clamped
+ * to that row, and the clear would erase it (the footer).
+ */
+export function frameSequence(lines: readonly string[], size: Size, cursorCol?: number): string {
+  const { cols, rows } = size;
+  let out = "\x1b[?2026h\x1b[?25l"; // synchronized update (ignored where unsupported)
+  lines.forEach((line, i) => {
+    out += `\x1b[${i + 1};1H${line}\x1b[0m`;
+    if (visibleWidth(line) < cols) out += "\x1b[K";
+  });
+  if (lines.length < rows) out += `\x1b[${lines.length + 1};1H\x1b[J`;
+  const col = cursorCol ?? guessPromptEnd(lines[0] ?? "");
+  out += `\x1b[1;${Math.max(1, Math.min(cols, col + 1))}H\x1b[?25h\x1b[?2026l`;
+  return out;
 }
 
 /** Column after the prompt text in a rendered prompt row, ignoring the `[scope]` tag at the right. */
