@@ -20,6 +20,9 @@
 - `src/query.ts` — scope-prefix query parsing (`s `/`w `/`t `/`p `/`a `/`d `), scope cycling
 - `src/fuzzy.ts` — pure fuzzy scorer: `fuzzyMatch(query, text)` gives score and matched positions; `rank(query, items, key)` gives matches sorted by score
 - `src/tui.ts` — pure key parser + frame renderer, thin raw-mode `Terminal` (alt screen, restore on exit)
+- `src/herdr.ts` — Herdr client: async CLI exec/json with --session, HerdrError, raw socket request (named pipe on win32), typed helpers and snapshot types
+- `src/config.ts` — loadConfig(HERDR_PLUGIN_CONFIG_DIR): starter config.json, per-field fallback with one-line warning, depth clamp 1..4, expandHome
+- `src/sources.ts` — Item builders (snapshot, sessions, projects), findProjects folder scan, loadItems parallel loader with warnings
 - `src/*.test.ts` — node:test files next to their module; setup tests use temp dirs only
 - `fixtures/herdr/` — real Herdr CLI output recorded from a test session (JSON shapes, plugin env); read by tests
 - `.claude/documents/PLAN.md` — build plan
