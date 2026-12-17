@@ -2,7 +2,9 @@
 
 A fuzzy picker for the [Herdr](https://github.com/herdrdev/herdr) terminal multiplexer. One key opens a floating popup listing the sessions, workspaces, tabs, panes and agents of the current session as a tree, plus project folders you configure and saved Claude Code conversations. Move with vim-style keys or press `/` and type to filter; Enter jumps to the selected one.
 
-It is inspired by `andrewchng/herdr-sessionizer`, but it has no fzf or Bun dependency (the picker is built in, written in TypeScript on Node) and it runs on Windows.
+It is inspired by `andrewchng/herdr-sessionizer`, but it has no fzf or Bun dependency: the picker is built in, written in TypeScript on Node.
+
+It is made to work on every platform Herdr supports: Windows, Linux and macOS. The code has no platform-specific dependency and the plugin manifest declares all three. So far it has been run on Windows 11 only; see [Platform status](#platform-status). Reports from Linux and macOS are welcome.
 
 ## Requirements
 
@@ -243,7 +245,7 @@ Use a named test session (`herdr --session <name>`) so your own sessions are not
 ## Platform status
 
 - Windows 11: tested with Herdr 0.9.5-preview. The picker was driven in a Herdr pane: the tree and its hidden rows, the scope bar, normal-mode movement (`j`, `k`, `h`, `l`, `G`), `/` and typing, both Esc steps, scope keys and Tab, the right-hand preview, and Enter on a nested pane. The current layout was checked at 80x24 and 160x45: both scope bar forms, the `v` toggle (right column off, lower-half preview on), filtering and the `c` scope. Herdr accepted the explicit popup size the `open` action passes; the action choosing it from a live terminal was covered by unit tests only. An earlier version was also checked for every Enter action and for opening the popup through the `open` action with a client attached. Typing into the popup itself and pressing the `prefix+shift+f` key were not tested.
-- Linux and macOS: covered by unit tests and platform-neutral code only. Not run.
+- Linux and macOS: supported by design. The same code runs everywhere (Node standard library only, Herdr called through its CLI, Unix socket instead of the Windows named pipe for pane focus), and the unit tests cover the platform-dependent parts (config paths, socket paths, path matching) for both. It has not been run on either yet.
 
 ## Known limits
 
