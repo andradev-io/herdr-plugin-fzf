@@ -162,7 +162,9 @@ function treeRows(items: readonly Item[], hide: boolean): Row[] {
       const tabRows: Row[] = [];
       for (const t of tabs) {
         placed.add(t);
-        const tRow = makeRow(t, depth + 1, t.label, /^\d+$/.test(t.label.trim()) ? "tab" : "", wRow);
+        // A tab named only by its number reads "tab 1": the word is part of the label, so it is ranked and drawn alike.
+        const label = /^\d+$/.test(t.label.trim()) ? `tab ${t.label.trim()}` : t.label;
+        const tRow = makeRow(t, depth + 1, label, "", wRow);
         tabRows.push(tRow);
         out.push(tRow);
         panesUnder(t, depth + 2, tRow);

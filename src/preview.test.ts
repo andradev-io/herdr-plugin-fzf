@@ -215,3 +215,19 @@ test("screenLines and fitPreview", () => {
   assert.deepEqual(fitPreview(item("pane", "p"), lines, -3), []);
 });
 
+test("screenLines: one line per source line, trailing spaces and trailing blank lines dropped", () => {
+  const screen = "   alex@box  pwsh   \n echo hi\nhi\n\n╰─ \n   \n\n";
+  assert.deepEqual(screenLines(screen), ["   alex@box  pwsh", " echo hi", "hi", "", "╰─"], "prompt decoration is kept");
+  const long = "x".repeat(500);
+  assert.deepEqual(screenLines(long + "\n"), [long], "a long line stays one line (render cuts it)");
+  const recorded = screenLines(fs.readFileSync("fixtures/herdr/pane-read.txt", "utf8"));
+  assert.ok(recorded.length > 0 && recorded.every((l) => l === l.trimEnd()));
+  assert.notEqual(recorded[recorded.length - 1], "");
+});
+
+test("fitPreview: the last non-blank lines of a pane, the top of a README", () => {
+  const lines = ["1", "2", "3", "", "  "];
+  assert.deepEqual(fitPreview(item("pane", "p"), lines, 2), ["2", "3"], "trailing blanks take no row");
+  assert.deepEqual(fitPreview(item("claude", "c"), lines, 1), ["3"]);
+  assert.deepEqual(fitPreview(item("project", "d"), ["a", "", "b", ""], 10), ["a", "", "b"]);
+});

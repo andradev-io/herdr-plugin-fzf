@@ -13,7 +13,7 @@
 - `README.md` — end-user docs: install, setup, keys, scopes, config, platform status
 - `LICENSE` — MIT license
 - `src/` — TypeScript sources, compiled to `dist/`
-- `src/open.ts` — open/open-projects action: `openArgs` + `runOpen`, plugin pane open picker; ui_busy exits 0
+- `src/open.ts` — open/open-projects action: opens the picker popup and picks its size from `api snapshot` (`popupSize`); ui_busy exits 0
 - `src/picker.ts` — pane body: TTY check, config, async loadItems, key loop on the state reducer, preview, accept/cancel, terminal always restored
 - `src/tree.ts` — pure display rows: tree for scope all (hiding rules, badges, sections), query mode with ancestors, flat scopes; rowParts/rowKey/rowOffsets
 - `src/state.ts` — pure picker reducer over rows: normal/filter modes, query, scope, selection; step(event) -> effect, setItems, toView
@@ -24,7 +24,7 @@
 - `src/types.ts` — shared Item / Kind / Scope / SCOPES contract
 - `src/query.ts` — scope-prefix query parsing (`s `/`w `/`t `/`p `/`a `/`d `/`c `), scope cycling
 - `src/fuzzy.ts` — pure scorer with fzf operators (`'exact`, `^prefix`, `suffix$`, `!not`); `rankItems` ranks name matches above detail-only matches
-- `src/tui.ts` — pure key parser + frame renderer, thin raw-mode `Terminal` (alt screen, restore on exit); KeyReader buffers split escape sequences (30 ms lone Esc); `frameSequence` builds the draw bytes (no clear-below on a full frame)
+- `src/tui.ts` — pure key parser + frame renderer, thin raw-mode `Terminal` (alt screen, restore on exit); KeyReader buffers split escape sequences (30 ms lone Esc); `frameSequence` builds the draw bytes (no clear-below on a full frame); layout by size: chrome thresholds at 10/14/20 rows, preview right at 100+ columns or lower half when toggled
 - `src/herdr.ts` — Herdr client: async CLI exec/json with --session, HerdrError, raw socket request (named pipe on win32), typed helpers and snapshot types
 - `src/config.ts` — loadConfig(HERDR_PLUGIN_CONFIG_DIR): starter config.json, per-field fallback with one-line warning, depth clamp 1..4, expandHome
 - `src/sources.ts` — Item builders (snapshot, sessions, projects), findProjects folder scan, loadItems parallel loader with warnings

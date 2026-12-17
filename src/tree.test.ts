@@ -117,11 +117,11 @@ test("tree: several tabs and panes; single-pane tabs show no pane row", () => {
   const rows = tree(items);
   assert.deepEqual(outline(rows), [
     "api | 3 tabs · E:\\api",
-    "  1 | tab",
+    "  tab 1",
     "    shell",
     "    tests",
     "  logs",
-    "  3 | tab",
+    "  tab 3",
     "    claude {claude working}",
   ]);
   assert.equal(rows[2]?.parent, rows[1]);
@@ -255,13 +255,13 @@ test("query in scope all: matches with their ancestors, in tree order, ancestors
 test("query in scope all: hiding is off, so a lone pane can be found", () => {
   const { rows } = buildRows(MIXED, { scope: "all", query: "alex" });
   // the one-tab one-pane workspace "alex" is a single row without a query; with one, its tab and pane are listed
-  assert.deepEqual(outline(rows).slice(0, 3), [`alex | ${HOME}`, "  1 | tab", "    alex"]);
+  assert.deepEqual(outline(rows).slice(0, 3), [`alex | ${HOME}`, "  tab 1", "    alex"]);
 });
 
 test("query in scope all: the selection starts on the best-ranked match, not the first row", () => {
   const { rows, best } = buildRows(MIXED, { scope: "all", query: "ta" });
   const firstMatch = rows.findIndex((r) => r.selectable && !r.dim);
-  assert.equal(rows[firstMatch]?.detail, "tab", "a detail-only match (`1 | tab`) comes first in tree order");
+  assert.equal(rows[firstMatch]?.label, "tab 1", "a weaker match (`tab 1`) comes first in tree order");
   assert.equal(rows[best]?.label, "tail", "but the best label match is selected");
   assert.ok(best > firstMatch);
 });
@@ -317,4 +317,17 @@ test("rowParts, rowKey and rowOffsets agree", () => {
   assert.deepEqual(rowOffsets({ label: "ab", detail: "cd" }), { badge: -1, detail: 4 });
   assert.deepEqual(rowOffsets({ label: "ab", badge: "b", detail: "" }), { badge: 4, detail: -1 });
   assert.equal(rowKey({ label: "ab", detail: "" }), "ab");
+});
+
+test("tree: a numbered tab is labelled `tab N` and ranked on that same text", () => {
+  const items = snapshotItems(
+    snapshot([{ id: "w1", label: "api", tabs: [{ id: "t1", panes: [{ id: "p1", cwd: "E:\\api", title: "a" }] }, { id: "t2", label: "7", panes: [{ id: "p2", cwd: "E:\\api", title: "b" }] }] }]),
+  );
+  const rows = tree(items);
+  assert.deepEqual(rows.slice(1).map((r) => [r.label, r.detail]), [["tab 1", ""], ["tab 7", ""]]);
+  const { rows: found, best } = buildRows(items, { scope: "all", query: "tab7" });
+  const row = found[best];
+  assert.ok(row);
+  assert.equal(row.label, "tab 7");
+  assert.equal(row.positions.map((p) => rowKey(row)[p]).join(""), "tab7");
 });

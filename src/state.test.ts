@@ -11,6 +11,7 @@ import {
   selectedItem,
   setItems,
   setMessage,
+  previewRequested,
   setPreview,
   step,
   toView,
@@ -21,7 +22,7 @@ import { rowKey } from "./tree.js";
 import type { KeyEvent, Size } from "./tui.js";
 import type { Item, Kind } from "./types.js";
 
-const size: Size = { cols: 100, rows: 13 }; // 10 list rows (prompt, scope bar, footer)
+const size: Size = { cols: 100, rows: 12 }; // 10 list rows (prompt, scope bar; no footer below 14 rows)
 
 function item(kind: Kind, id: string, label: string, detail = ""): Item {
   return { kind, id, label, detail, target: {} };
@@ -48,7 +49,7 @@ function many(n: number): Item[] {
  * tabs (tab 1 split in two panes), two sessions.
  *   0 alex
  *   1 api
- *   2   1 (tab)
+ *   2   tab 1
  *   3     server
  *   4     tests
  *   5   logs
@@ -180,17 +181,17 @@ test("normal: wraparound scrolls the window to the selection", () => {
 
 test("normal: h/Left selects the parent row, l/Right the first child", () => {
   let s = initState({ items: treeItems() });
-  assert.deepEqual(labels(s), ["alex", "api", "1", "server", "tests", "logs", "Sessions", "default", "another"]);
+  assert.deepEqual(labels(s), ["alex", "api", "tab 1", "server", "tests", "logs", "Sessions", "default", "another"]);
   s = run(s, ch("h"));
   assert.equal(s.selected, 0, "top level: no-op");
   s = run(s, ch("l"));
   assert.equal(s.selected, 0, "no children: no-op");
   s = run(s, ch("j"), ch("l"));
-  assert.equal(selLabel(s), "1");
+  assert.equal(selLabel(s), "tab 1");
   s = run(s, key("right"));
   assert.equal(selLabel(s), "server");
   s = run(s, ch("j"), ch("h"));
-  assert.equal(selLabel(s), "1", "parent of tests");
+  assert.equal(selLabel(s), "tab 1", "parent of tests");
   s = run(s, key("left"));
   assert.equal(selLabel(s), "api");
   s = run(s, ch("G"), ch("h"));
@@ -419,7 +420,7 @@ test("setItems and resize keep the selection visible", () => {
   s = setItems(s, many(30), size);
   assert.equal(s.selected, 24);
   assert.ok(s.offset <= 24 && s.offset + 10 > 24);
-  s = resize(s, { cols: 80, rows: 6 });
+  s = resize(s, { cols: 80, rows: 4 }); // 3 list rows
   assert.equal(s.offset, 22);
 });
 
@@ -483,4 +484,53 @@ test("parseScope, parseMode and warningMessage", () => {
   assert.equal(warningMessage([]), null);
   assert.equal(warningMessage(["a"]), "a");
   assert.equal(warningMessage(["a", "b", "c"]), "a +2");
+});
+
+// --- preview toggle ------------------------------------------------------------------------
+
+const NARROW: Size = { cols: 73, rows: 22 };
+const WIDE: Size = { cols: 100, rows: 30 };
+
+test("preview toggle: auto at first; v and Ctrl+O flip what is on screen at the current width", () => {
+  const s = initState({ items: ITEMS });
+  assert.equal(s.previewMode, "auto");
+  assert.equal(previewRequested(s, NARROW), false, "no preview below 100 columns by default");
+  assert.equal(previewRequested(s, WIDE), true, "right column from 100 columns");
+  const narrow = step(s, ch("v"), NARROW).state;
+  assert.equal(narrow.previewMode, "shown");
+  assert.equal(previewRequested(narrow, NARROW), true);
+  assert.equal(step(narrow, ch("v"), NARROW).state.previewMode, "hidden");
+  const wide = step(s, key("ctrl-o"), WIDE).state;
+  assert.equal(wide.previewMode, "hidden");
+  assert.equal(step(wide, key("ctrl-o"), WIDE).state.previewMode, "shown");
+  assert.equal(toView(narrow).previewMode, "shown");
+});
+
+test("preview toggle: Ctrl+O works in filter mode, where v is query text", () => {
+  const f = filter({ items: ITEMS });
+  const typed = step(f, ch("v"), NARROW).state;
+  assert.equal(typed.query, "v");
+  assert.equal(typed.previewMode, "auto");
+  const toggled = step(f, key("ctrl-o"), NARROW).state;
+  assert.equal(toggled.previewMode, "shown");
+  assert.equal(toggled.mode, "filter");
+});
+
+test("preview toggle: does nothing when the preview is off in the config", () => {
+  const s = initState({ items: ITEMS, preview: false });
+  assert.equal(s.previewMode, "hidden");
+  assert.equal(previewRequested(s, WIDE), false);
+  assert.equal(step(s, ch("v"), WIDE).state, s);
+  assert.equal(step(s, key("ctrl-o"), NARROW).state, s);
+});
+
+test("preview toggle: the bottom preview halves the list and the selection stays in view", () => {
+  // 73x22: 18 list rows; with the bottom preview 9
+  let s = run(initState({ items: many(25), scope: "tab" }), ch("G"));
+  s = step(s, ch("v"), NARROW).state;
+  s = setPreview(s, { title: "tab 24", lines: [] }, NARROW);
+  assert.equal(s.selected, 24);
+  assert.equal(s.offset, 16, "last 9 rows");
+  s = step(s, ch("v"), NARROW).state;
+  assert.equal(s.offset, 7, "last 18 rows once the preview is hidden");
 });

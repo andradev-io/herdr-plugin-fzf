@@ -31,6 +31,7 @@ export type NamedKey =
   | "pagedown"
   | "ctrl-c"
   | "ctrl-n"
+  | "ctrl-o"
   | "ctrl-p"
   | "ctrl-u"
   | "ctrl-w";
@@ -47,6 +48,7 @@ const CONTROL_KEYS: Readonly<Record<number, NamedKey>> = {
   0x09: "tab",
   0x0a: "enter",
   0x0e: "ctrl-n",
+  0x0f: "ctrl-o",
   0x10: "ctrl-p",
   0x15: "ctrl-u",
   0x17: "ctrl-w",
@@ -276,6 +278,13 @@ export class KeyReader {
 
 export type Mode = "normal" | "filter";
 
+/**
+ * Preview toggle. "auto": the right-hand column when the screen is wide enough, nothing below
+ * that. "shown": a preview at any width (right column when wide, else the lower half of the list
+ * area). "hidden": no preview at any width.
+ */
+export type PreviewMode = "auto" | "shown" | "hidden";
+
 /** One list row as `render` draws it. `item` is null for a section header. */
 export interface ViewRow {
   item: Item | null;
@@ -302,6 +311,9 @@ export interface ViewState {
   rows: ViewRow[];
   selected: number;
   offset: number;
+  /** Preview toggle; whether a preview is drawn also depends on the width, see `previewWanted`. */
+  previewMode: PreviewMode;
+  /** Preview text, or null when none is loaded (nothing is drawn for it then). */
   preview: { title: string; lines: string[] } | null;
   message: string | null;
 }
@@ -311,36 +323,62 @@ export interface Size {
   rows: number;
 }
 
-/** Minimum columns for the side-by-side preview. */
-export const PREVIEW_MIN_COLS = 80;
-/** Minimum rows for the preview under the list (narrow terminals). */
-export const PREVIEW_MIN_ROWS = 16;
+/** Minimum columns for the side-by-side preview (and for the automatic preview). */
+export const PREVIEW_MIN_COLS = 100;
+/** Minimum rows for the footer. */
+export const FOOTER_MIN_ROWS = 14;
+/** Minimum rows for the scope bar. */
+export const SCOPE_MIN_ROWS = 10;
+/** Minimum rows for the blank row between the scope bar and the list. */
+export const GAP_MIN_ROWS = 20;
+
+/** Whether the toggle asks for a preview at this width. */
+export function previewWanted(mode: PreviewMode, cols: number): boolean {
+  if (mode === "hidden") return false;
+  if (mode === "shown") return true;
+  return Math.floor(cols) >= PREVIEW_MIN_COLS;
+}
 
 export interface Layout {
+  scopeBar: boolean;
+  /** Blank row between the scope bar and the list. */
+  gap: boolean;
+  footer: boolean;
+  /** Rows between the chrome: the list plus a bottom preview. */
+  body: number;
   /** Rows of the list. */
   list: number;
-  /** Where the preview goes, or null when it does not fit. */
+  /** Where the preview goes, or null when there is none or it does not fit. */
   preview: "right" | "bottom" | null;
-  /** Rows of preview text below its title (the title row or the separator line). */
+  /** Rows of preview text below its title (the title row or the rule line). */
   previewLines: number;
 }
 
 /**
- * Screen layout. Row 0 is the prompt, row 1 the scope bar, the last row the footer; the list
- * fills the rest. With a preview: a right-hand column when `cols >= 80`, else, when
- * `rows >= 16`, about a third of the rows under the list (a separator line, then the text).
+ * Screen layout, top to bottom: prompt, scope bar (`rows >= 10`), a blank row (`rows >= 20`),
+ * the body, footer (`rows >= 14`). The prompt and at least one body row remain when `rows >= 2`.
+ * With `showPreview`: a right-hand column when `cols >= 100`, else the lower half of the body
+ * under a rule line, when that half has room for the rule and one line of text.
  */
-export function layout(size: Size, hasPreview: boolean): Layout {
+export function layout(size: Size, showPreview: boolean): Layout {
   const rows = Math.max(0, Math.floor(size.rows) || 0);
   const cols = Math.max(0, Math.floor(size.cols) || 0);
-  const list = Math.max(0, rows - 3);
-  if (!hasPreview || list === 0) return { list, preview: null, previewLines: 0 };
-  if (cols >= PREVIEW_MIN_COLS) return { list, preview: "right", previewLines: Math.max(0, list - 1) };
-  if (rows >= PREVIEW_MIN_ROWS) {
-    const h = Math.floor(rows / 3);
-    return { list: list - h, preview: "bottom", previewLines: h - 1 };
-  }
-  return { list, preview: null, previewLines: 0 };
+  if (rows <= 1) return { scopeBar: false, gap: false, footer: false, body: 0, list: 0, preview: null, previewLines: 0 };
+  const scopeBar = rows >= SCOPE_MIN_ROWS;
+  const gap = rows >= GAP_MIN_ROWS;
+  const footer = rows >= FOOTER_MIN_ROWS;
+  const body = rows - 1 - Number(scopeBar) - Number(gap) - Number(footer);
+  const base = { scopeBar, gap, footer, body };
+  if (!showPreview) return { ...base, list: body, preview: null, previewLines: 0 };
+  if (cols >= PREVIEW_MIN_COLS) return { ...base, list: body, preview: "right", previewLines: Math.max(0, body - 1) };
+  const h = Math.floor(body / 2);
+  if (h >= 2) return { ...base, list: body - h, preview: "bottom", previewLines: h - 1 };
+  return { ...base, list: body, preview: null, previewLines: 0 };
+}
+
+/** Whether a preview is drawn for this view at this width (wanted by the toggle and loaded). */
+export function previewShown(view: Pick<ViewState, "previewMode" | "preview">, cols: number): boolean {
+  return view.preview !== null && previewWanted(view.previewMode, cols);
 }
 
 /** Number of list rows that fit. */
@@ -537,8 +575,8 @@ const SCOPE_BAR: ReadonlyArray<{ scope: Scope; key: string; word: string }> = [
 
 /** Key hints per mode, in priority order; the footer drops them from the end when space is short. */
 const HINTS: Readonly<Record<Mode, readonly string[]>> = {
-  normal: ["j/k move", "/ filter", "enter open", "q quit"],
-  filter: ["↑↓ move", "esc normal", "enter open", "tab scope"],
+  normal: ["j/k move", "/ filter", "enter open", "v preview", "q quit"],
+  filter: ["↑↓ move", "esc normal", "enter open", "tab scope", "ctrl-o preview"],
 };
 
 const NORMAL_HINT = "/ to filter";
@@ -553,8 +591,22 @@ function keyCells(s: string, at: number, st: number, matched: ReadonlySet<number
   return cells;
 }
 
+/** 1-based position of the selection among the selectable rows, and their count. */
+function selectionCount(state: ViewState, selected: number): { pos: number; count: number } {
+  let pos = 0;
+  let count = 0;
+  state.rows.forEach((r, i) => {
+    if (!r.selectable) return;
+    count++;
+    if (i === selected) pos = count;
+  });
+  return { pos, count };
+}
+
 function promptLayout(state: ViewState, cols: number): { cells: Cell[]; cursor: number | null } {
-  const tag = plainCells(`[${state.mode}]`, ST_DIM);
+  const count = state.rows.length;
+  const { pos, count: total } = selectionCount(state, count > 0 ? clamp(state.selected, 0, count - 1) : -1);
+  const tag = plainCells(`${pos}/${total}`, ST_DIM);
   const tagW = tag.length + 1;
   const showTag = cols - tagW >= 3;
   const area = showTag ? cols - tagW : cols;
@@ -581,29 +633,24 @@ export function promptCursor(state: ViewState, size: Size): number | null {
   return promptLayout(state, Math.max(0, Math.floor(size.cols))).cursor;
 }
 
-function scopeEntry(e: { key: string; word: string }, active: boolean, withWord: boolean, color: boolean): Cell[] {
-  const text = withWord ? `${e.key} ${e.word}` : e.key;
+function scopeEntry(e: { key: string; word: string }, active: boolean, color: boolean): Cell[] {
+  const text = `${e.key} ${e.word}`;
   if (!active) return plainCells(text).map((c, i) => (i === 0 ? { ...c, st: ST_ACCENT } : c));
   if (color) return plainCells(text, ST_SEL | ST_BOLD);
   return plainCells(`[${text}]`, ST_BOLD);
 }
 
-/** Every scope with its key; when that does not fit, only the keys, the active scope keeping its word. */
+/** Every scope with its key and word; when that does not fit, one line naming the active scope. */
 function scopeBarCells(scope: Scope, cols: number, color: boolean): Cell[] {
-  const build = (words: "all" | "active" | "none", sep: string): Cell[] => {
-    let out = plainCells(" ");
-    SCOPE_BAR.forEach((e, i) => {
-      if (i > 0) out = out.concat(plainCells(sep));
-      const active = e.scope === scope;
-      out = out.concat(scopeEntry(e, active, words === "all" || (words === "active" && active), color));
-    });
-    return out;
-  };
-  for (const [words, sep] of [["all", "  "], ["active", " "], ["none", " "]] as const) {
-    const cells = build(words, sep);
-    if (cells.length <= cols) return cells;
-  }
-  return fit(build("none", " "), cols);
+  let full: Cell[] = [];
+  SCOPE_BAR.forEach((e, i) => {
+    if (i > 0) full = full.concat(plainCells("  "));
+    full = full.concat(scopeEntry(e, e.scope === scope, color));
+  });
+  if (full.length <= cols) return full;
+  const word = SCOPE_BAR.find((e) => e.scope === scope)?.word ?? scope;
+  const short = plainCells("scope: ", ST_DIM).concat(plainCells(word, ST_ACCENT | ST_BOLD), plainCells("  ·  tab to change", ST_DIM));
+  return fit(short, cols);
 }
 
 function headerCells(row: ViewRow, width: number): Cell[] {
@@ -611,6 +658,11 @@ function headerCells(row: ViewRow, width: number): Cell[] {
   return fit(indent.concat(textCells(row.label, ST_DIM | ST_BOLD)), width);
 }
 
+/**
+ * One list row: marker, indent, (kind tag), label, then badge and detail after two spaces each.
+ * When the row is too wide the tail (detail first, then the badge) is cut with `…`; the label is
+ * cut only when it alone does not fit.
+ */
 function rowCells(row: ViewRow, selected: boolean, width: number, color: boolean, tree: boolean): Cell[] {
   if (row.item === null) return headerCells(row, width);
   const sel = selected ? ST_SEL : 0;
@@ -627,39 +679,30 @@ function rowCells(row: ViewRow, selected: boolean, width: number, color: boolean
     detail = bracketMatches(detail);
   }
 
-  let left: Cell[] = [{ ch: selected ? "▌" : " ", st: ST_ACCENT, src: -1 }];
-  left = left.concat(plainCells("  ".repeat(Math.max(0, row.depth))));
-  if (!tree) left = left.concat(plainCells(KIND_TAGS[row.item.kind] ?? "???", ST_ACCENT), plainCells(" "));
-  left = left.concat(label);
-  if (badge.length > 0) left = left.concat(plainCells("  "), badge);
+  let prefix: Cell[] = [{ ch: selected ? "▌" : " ", st: ST_ACCENT, src: -1 }];
+  prefix = prefix.concat(plainCells("  ".repeat(Math.max(0, row.depth))));
+  if (!tree) prefix = prefix.concat(plainCells(KIND_TAGS[row.item.kind] ?? "???", ST_ACCENT), plainCells(" "));
 
   let cells: Cell[];
-  if (detail.length === 0) cells = fit(left, width);
-  else if (left.length + 2 + detail.length <= width) cells = pad(left, width - detail.length).concat(detail);
-  else cells = fit(left.concat(plainCells("  "), detail), width);
+  const rest = width - prefix.length - label.length;
+  if (rest < 0) {
+    cells = fit(prefix.concat(label), width);
+  } else {
+    let tail: Cell[] = [];
+    if (badge.length > 0) tail = tail.concat(plainCells("  "), badge);
+    if (detail.length > 0) tail = tail.concat(plainCells("  "), detail);
+    if (tail.length > rest) tail = rest >= 3 ? fit(tail, rest) : [];
+    cells = prefix.concat(label, tail);
+  }
   for (const cell of cells) cell.st |= sel;
   return selected && color ? pad(cells, width, sel) : cells;
 }
 
-/** 1-based position of the selection among the selectable rows, and their count. */
-function selectionCount(state: ViewState, selected: number): { pos: number; count: number } {
-  let pos = 0;
-  let count = 0;
-  state.rows.forEach((r, i) => {
-    if (!r.selectable) return;
-    count++;
-    if (i === selected) pos = count;
-  });
-  return { pos, count };
-}
-
-function footerCells(state: ViewState, selected: number, cols: number): Cell[] {
-  const { pos, count } = selectionCount(state, selected);
-  let left = plainCells(`${pos}/${count}`);
-  if (state.message) left = left.concat(plainCells("  "), textCells(state.message, ST_BOLD));
+function footerCells(state: ViewState, cols: number): Cell[] {
+  const left = state.message ? textCells(state.message, ST_BOLD) : [];
   const hints = HINTS[state.mode];
   for (let k = hints.length; k > 0; k--) {
-    const text = plainCells("  " + hints.slice(0, k).join("  "), ST_DIM);
+    const text = plainCells((left.length > 0 ? "  " : "") + hints.slice(0, k).join("  "), ST_DIM);
     if (left.length + text.length <= cols) return left.concat(text);
   }
   return fit(left, cols);
@@ -673,11 +716,32 @@ function separatorCells(title: string, cols: number): Cell[] {
 }
 
 /**
+ * The row index drawn on each list line (null: a blank line). When every row fits, including one
+ * blank line before each section header that is not the first row, those blank lines are added;
+ * otherwise the rows from the scroll offset, with no blank lines.
+ */
+function listLines(state: ViewState, selected: number, height: number): Array<number | null> {
+  const count = state.rows.length;
+  const lines: Array<number | null> = [];
+  const blanks = state.rows.reduce((n, r, i) => (i > 0 && r.item === null ? n + 1 : n), 0);
+  if (count > 0 && count + blanks <= height) {
+    state.rows.forEach((r, i) => {
+      if (i > 0 && r.item === null) lines.push(null);
+      lines.push(i);
+    });
+    return lines;
+  }
+  const offset = clampOffset(selected, state.offset, height, count);
+  for (let r = 0; r < height && offset + r < count; r++) lines.push(offset + r);
+  return lines;
+}
+
+/**
  * Renders a full frame: exactly `size.rows` strings, each at most `size.cols` visible columns.
- * Row 0 is the prompt (mode tag at the right), row 1 the scope bar, the last row the footer;
- * the list fills the rows between, with the preview at the right (`cols >= 80`) or under the
- * list (`rows >= 16`), see `layout`. With `color: false` no escape sequence is emitted: the
- * selected row keeps its `▌` marker, the active scope is wrapped in `[` `]` and matched runs too.
+ * Rows follow `layout`: prompt (selection count at the right), scope bar, a blank row, the list
+ * with the preview at the right (`cols >= 100`) or in the lower half (toggled on below that), the
+ * footer with key hints. With `color: false` no escape sequence is emitted: the selected row keeps
+ * its `▌` marker, the active scope is wrapped in `[` `]` and matched runs too.
  */
 export function render(state: ViewState, size: Size, opts?: { color?: boolean }): string[] {
   const rows = Math.max(0, Math.floor(size.rows) || 0);
@@ -691,45 +755,41 @@ export function render(state: ViewState, size: Size, opts?: { color?: boolean })
 
   const count = state.rows.length;
   const selected = count > 0 ? clamp(state.selected, 0, count - 1) : -1;
-  if (rows >= 3) {
-    const lay = layout({ cols, rows }, state.preview !== null);
-    lines.push(paint(scopeBarCells(state.scope, cols, color), color));
+  const lay = layout({ cols, rows }, previewShown(state, cols));
+  if (lay.scopeBar) lines.push(paint(scopeBarCells(state.scope, cols, color), color));
+  if (lay.gap) lines.push("");
 
-    const body = lay.list;
-    const offset = clampOffset(selected, state.offset, body, count);
-    const side = lay.preview === "right" ? state.preview : null;
-    const listW = side ? Math.floor((cols - 1) / 2) : cols;
-    const previewW = side ? cols - 1 - listW : 0;
-    const emptyRow = count === 0 ? Math.floor((body - 1) / 2) : -1;
+  const side = lay.preview === "right" ? state.preview : null;
+  const listW = side ? Math.floor((cols - 1) / 2) : cols;
+  const previewW = side ? cols - 1 - listW : 0;
+  const emptyRow = count === 0 ? Math.floor((lay.list - 1) / 2) : -1;
+  const shown = listLines(state, selected, lay.list);
 
-    for (let r = 0; r < body; r++) {
-      let list: Cell[];
-      const idx = offset + r;
-      const row = state.rows[idx];
-      if (row) {
-        list = rowCells(row, idx === selected && row.selectable, listW, color, state.tree);
-      } else if (r === emptyRow) {
-        const msg = "no matches";
-        list = fit(plainCells(" ".repeat(Math.max(0, Math.floor((listW - msg.length) / 2))) + msg, ST_DIM), listW);
-      } else {
-        list = [];
-      }
-      if (!side) {
-        lines.push(paint(list, color));
-        continue;
-      }
-      const right = r === 0 ? textCells(side.title, ST_BOLD) : textCells(side.lines[r - 1] ?? "");
-      lines.push(paint(pad(list, listW).concat({ ch: "│", st: ST_DIM, src: -1 }, fit(right, previewW)), color));
+  for (let r = 0; r < lay.list; r++) {
+    let list: Cell[] = [];
+    const idx = shown[r];
+    const row = idx === undefined || idx === null ? undefined : state.rows[idx];
+    if (row && idx !== undefined && idx !== null) {
+      list = rowCells(row, idx === selected && row.selectable, listW, color, state.tree);
+    } else if (r === emptyRow) {
+      const msg = "no matches";
+      list = fit(plainCells(" ".repeat(Math.max(0, Math.floor((listW - msg.length) / 2))) + msg, ST_DIM), listW);
     }
-
-    if (lay.preview === "bottom") {
-      const p = state.preview;
-      lines.push(paint(separatorCells(p?.title ?? "", cols), color));
-      for (let r = 0; r < lay.previewLines; r++) lines.push(paint(fit(textCells(p?.lines[r] ?? ""), cols), color));
+    if (!side) {
+      lines.push(paint(list, color));
+      continue;
     }
+    const right = r === 0 ? textCells(side.title, ST_BOLD) : textCells(side.lines[r - 1] ?? "");
+    lines.push(paint(pad(list, listW).concat({ ch: "│", st: ST_DIM, src: -1 }, fit(right, previewW)), color));
   }
 
-  lines.push(paint(footerCells(state, selected, cols), color));
+  if (lay.preview === "bottom") {
+    const p = state.preview;
+    lines.push(paint(separatorCells(p?.title ?? "", cols), color));
+    for (let r = 0; r < lay.previewLines; r++) lines.push(paint(fit(textCells(p?.lines[r] ?? ""), cols), color));
+  }
+
+  if (lay.footer) lines.push(paint(footerCells(state, cols), color));
   return lines;
 }
 
@@ -865,11 +925,9 @@ export function frameSequence(lines: readonly string[], size: Size, cursorCol?: 
   return out;
 }
 
-/** Column after the prompt text in a rendered prompt row, ignoring the `[mode]` tag at the right. */
+/** Column after the prompt text in a rendered prompt row, ignoring the `selected/total` count at the right. */
 function guessPromptEnd(line: string): number {
-  let text = stripAnsi(line).trimEnd();
-  const tag = text.lastIndexOf(" [");
-  if (tag >= 0 && text.endsWith("]")) text = text.slice(0, tag).trimEnd();
+  const text = stripAnsi(line).trimEnd().replace(/\s+\d+\/\d+$/, "");
   if (text === ">") return 2;
   return visibleWidth(text);
 }

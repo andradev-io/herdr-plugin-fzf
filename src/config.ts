@@ -12,7 +12,11 @@ export interface Config {
   claudeSessionsMax: number;
   /** Mode the picker opens in: "normal" (keys move and pick) or "filter" (typing filters). */
   startMode: "normal" | "filter";
+  /** Popup size: "auto" (full screen on small terminals, 80% otherwise), "full" (100%) or "normal" (80%). */
+  popupSize: PopupSize;
 }
+
+export type PopupSize = "auto" | "full" | "normal";
 
 export const DEFAULT_CONFIG: Readonly<Config> = Object.freeze({
   projectRoots: [],
@@ -22,6 +26,7 @@ export const DEFAULT_CONFIG: Readonly<Config> = Object.freeze({
   claudeSessions: true,
   claudeSessionsMax: 50,
   startMode: "normal",
+  popupSize: "auto",
 });
 
 export const MIN_DEPTH = 1;
@@ -99,6 +104,11 @@ export function parseConfig(raw: unknown, home: string): { config: Config; probl
     const v = o.startMode;
     if (v === "normal" || v === "filter") config.startMode = v;
     else problems.push('startMode must be "normal" or "filter"');
+  }
+  if ("popupSize" in o) {
+    const v = o.popupSize;
+    if (v === "auto" || v === "full" || v === "normal") config.popupSize = v;
+    else problems.push('popupSize must be "auto", "full" or "normal"');
   }
   return { config, problems };
 }

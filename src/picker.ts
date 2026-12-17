@@ -9,6 +9,7 @@ import { loadItems } from "./sources.js";
 import {
   initState,
   parseScope,
+  previewRequested,
   resize,
   selectedItem,
   setItems,
@@ -47,7 +48,12 @@ function main(): Promise<number> {
   const herdr = new Herdr();
   const term = new Terminal();
 
-  let state = initState({ scope: parseScope(env.HERDR_FZF_SCOPE) ?? "all", mode: config.startMode, message: "loading…" });
+  let state = initState({
+    scope: parseScope(env.HERDR_FZF_SCOPE) ?? "all",
+    mode: config.startMode,
+    message: "loading…",
+    preview: config.preview,
+  });
   let done = false;
   let inRefresh = false;
   let resolveExit: (code: number) => void = () => undefined;
@@ -65,7 +71,14 @@ function main(): Promise<number> {
   const previewRows = (): number => layout(term.size(), true).previewLines; // below the title row or separator line
 
   const showPreview = (item: Item | undefined, lines: string[] | null): void => {
-    state = setPreview(state, item === undefined ? null : { title: item.label, lines: fitPreview(item, lines ?? [], previewRows()) });
+    const p = item === undefined ? null : { title: item.label, lines: fitPreview(item, lines ?? [], previewRows()) };
+    state = setPreview(state, p, term.size());
+  };
+
+  /** Whether a preview has room on screen now (toggle, width and height). Previews load only then. */
+  const previewOnScreen = (): boolean => {
+    const size = term.size();
+    return layout(size, previewRequested(state, size)).preview !== null;
   };
 
   const preview = config.preview
@@ -79,14 +92,19 @@ function main(): Promise<number> {
       })
     : null;
 
-  /** After any state change: let the preview follow the selection, then repaint once. */
-  const refresh = (): void => {
+  /** Lets the preview follow the selection; with no preview on screen it is dropped and nothing loads. */
+  const followSelection = (): void => {
     inRefresh = true;
     try {
-      preview?.select(selectedItem(state));
+      preview?.select(previewOnScreen() ? selectedItem(state) : undefined);
     } finally {
       inRefresh = false;
     }
+  };
+
+  /** After any state change: follow the selection, then repaint once. */
+  const refresh = (): void => {
+    followSelection();
     draw();
   };
 
@@ -154,8 +172,9 @@ function main(): Promise<number> {
     term.onResize((size) => {
       if (done) return;
       state = resize(state, size);
+      followSelection();
       const item = selectedItem(state);
-      if (preview && item !== undefined) showPreview(item, preview.cached() ?? null);
+      if (preview && item !== undefined && previewOnScreen()) showPreview(item, preview.cached() ?? null);
       draw();
     });
     refresh(); // first frame, with the loading message

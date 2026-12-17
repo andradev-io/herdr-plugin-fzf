@@ -48,6 +48,8 @@ To start the picker in the projects list, bind `andradev-io.herdr-fzf.open-proje
 
 Run one from a shell with `herdr plugin action invoke <action>`. If a popup is already open, `open` does nothing and exits quietly.
 
+The popup sizes itself: on a terminal narrower than 120 columns or shorter than 36 rows it fills the whole screen, otherwise it takes 80% of each side. Set `popupSize` (see Configuration) to always use one or the other. If the terminal size cannot be read, the popup opens at 80%.
+
 ## Using the picker
 
 The picker has two modes. It opens in normal mode (see `startMode` below to change that): single keys move, pick a scope, open and quit. Press `/` to switch to filter mode, where what you type filters the list.
@@ -62,6 +64,7 @@ The picker has two modes. It opens in normal mode (see `startMode` below to chan
 | `g` / Home, `G` / End | first / last row |
 | PageUp / PageDown, Ctrl+P / Ctrl+N | move by one page / one row |
 | `/` | filter mode; the query is kept and you keep editing it |
+| `v`, Ctrl+O | show or hide the preview |
 | `0` `s` `w` `t` `p` `a` `d` `c` | scope: all, sessions, workspaces, tabs, panes, agents, project directories, Claude sessions |
 | Tab / Shift+Tab | cycle the scope |
 | Enter | jump to the selected item |
@@ -79,41 +82,49 @@ Other letters do nothing in normal mode.
 | Ctrl+U, Ctrl+W | clear the query, delete the last word |
 | Up / Down, Ctrl+P / Ctrl+N, PageUp / PageDown | move the selection |
 | Tab / Shift+Tab | cycle the scope |
+| Ctrl+O | show or hide the preview |
 | Enter | jump to the selected item |
 | Esc | back to normal mode, keeping the query |
 | Ctrl+C | close without doing anything |
 
 ### The screen
 
-The top row is the prompt: in filter mode `> ` and the query, in normal mode the query dimmed (or `/ to filter`). The mode, `[normal]` or `[filter]`, shows at its right. The second row lists every scope with its key and marks the active one; on a narrow popup only the keys are shown, plus the active scope's name. The footer shows `selected/count`, any warning (for example a config problem) and key hints.
+The top row is the prompt: in filter mode `> ` and the query, in normal mode the query dimmed (or `/ to filter`). At its right is the position of the selection and the number of rows, `selected/count`. The second row lists every scope with its key and word and marks the active one; when that does not fit it shows only `scope: <active>  ·  tab to change`. The bottom row shows any warning (for example a config problem) and the keys of the current mode.
+
+On a short popup the chrome gives way to the list: below 14 rows there is no bottom row, below 10 rows no scope row either. The prompt and the list always stay.
 
 In the `all` scope the list is a tree of the current session:
 
 ```
- alex                                       2 tabs · C:\Users\alex
-   1                                                           tab
+ alex  2 tabs · C:\Users\alex
+   tab 1
      pwsh
-     vim                                         C:\Users\alex\src
-   2                                                           tab
+     vim  C:\Users\alex\src
+   tab 2
      claude  claude working
+
  Sessions
-   default                                                 current
-   another                                                 stopped
+   default  current
+   another  stopped
+
  Claude
-   fix the footer row                     invented-app · 2h · main
+   fix the footer row  invented-app · 2h · main
 ```
 
 - Workspaces, with their tabs under them and the panes under the tabs.
 - A workspace with one tab shows no tab row: its panes sit directly under it. A tab (or such a workspace) with one pane shows no pane row, unless an agent runs in it. A workspace with one tab and one pane is a single row.
 - An agent is shown on its pane as a badge: its name (or kind) and status.
-- Details are not repeated: a workspace shows its tab count (when more than one) and the folder of its focused pane, a tab shows `tab` when its name is only a number, a pane shows its folder only when it differs from the workspace's. Ids such as `w1:p2` appear only when two rows side by side have the same name.
-- Then the sections `Sessions` (every session; the workspaces of other running sessions are nested under them), `Projects` and `Claude`. A section with nothing in it is left out. Section titles cannot be selected.
+- The detail follows the name, dimmed. When a row is too long, the detail is cut first.
+- Details are not repeated: a workspace shows its tab count (when more than one) and the folder of its focused pane, a pane shows its folder only when it differs from the workspace's. A tab whose name is only a number reads `tab 1`. Ids such as `w1:p2` appear only when two rows side by side have the same name.
+- Then the sections `Sessions` (every session; the workspaces of other running sessions are nested under them), `Projects` and `Claude`. A section with nothing in it is left out. Section titles cannot be selected. When the whole list fits, a blank line separates the sections; when it has to scroll, there are no blank lines.
 
 When you type a query in the `all` scope, nothing is hidden: every matching row is shown in tree order with the rows above it (those are dimmed when they do not match themselves), and the selection starts on the best match.
 
 The other scopes are flat lists of one kind, each row tagged with its kind (`wks`, `tab`, `pan`, `agt`, `ses`, `dir`, `cld`) and with its workspace and tab in the detail. Running agents are listed as rows in the `agents` scope.
 
-When the popup is at least 80 columns wide, a preview column at the right shows the visible screen of the selected pane (for a workspace or tab, its focused pane), the first lines of a project's `README.md`, or the last prompts of a Claude session. On a narrower popup with at least 16 rows, the preview takes about a third of the rows under the list instead. Smaller than that, there is no preview.
+The preview shows the visible screen of the selected pane (for a workspace or tab, its focused pane; its last lines that fit), the first lines of a project's `README.md`, or the last prompts of a Claude session. Long lines are cut with `…`, not wrapped.
+
+When the popup is at least 100 columns wide, the preview is a column at the right. On a narrower popup there is no preview, so the list gets the whole width. `v` (normal mode) or Ctrl+O (both modes) shows or hides it at any width; below 100 columns it then takes the lower half of the list area, under a line with its title.
 
 ### Query syntax
 
@@ -191,7 +202,8 @@ On Windows it is `%APPDATA%\herdr\plugins\config\andradev-io.herdr-fzf`. A start
   "otherSessions": true,
   "claudeSessions": true,
   "claudeSessionsMax": 50,
-  "startMode": "normal"
+  "startMode": "normal",
+  "popupSize": "auto"
 }
 ```
 
@@ -199,11 +211,12 @@ On Windows it is `%APPDATA%\herdr\plugins\config\andradev-io.herdr-fzf`. A start
 | --- | --- | --- |
 | `projectRoots` | `[]` | Folders whose subfolders are listed as projects. A leading `~` is your home folder. |
 | `projectDepth` | `1` | How many levels below each root to list, 1 to 4. Folders starting with `.` and `node_modules` are skipped. |
-| `preview` | `true` | Show the preview. |
+| `preview` | `true` | Allow the preview. With `false` there is never a preview and `v` / Ctrl+O do nothing. |
 | `otherSessions` | `true` | List the contents of other running sessions. |
 | `claudeSessions` | `true` | List saved Claude Code conversations. |
 | `claudeSessionsMax` | `50` | How many conversations to list, 1 to 500. |
 | `startMode` | `"normal"` | Mode the picker opens in: `"normal"` (keys move and pick) or `"filter"` (typing filters right away). |
+| `popupSize` | `"auto"` | Popup size: `"auto"` (whole screen below 120 columns or 36 rows, 80% otherwise), `"full"` (always the whole screen) or `"normal"` (always 80%). |
 
 A field with a wrong type falls back to its default and the picker shows a one-line warning; invalid JSON means all defaults.
 
@@ -229,7 +242,7 @@ Use a named test session (`herdr --session <name>`) so your own sessions are not
 
 ## Platform status
 
-- Windows 11: tested with Herdr 0.9.5-preview. The picker was driven in a Herdr pane: the tree and its hidden rows, the scope bar, normal-mode movement (`j`, `k`, `h`, `l`, `G`), `/` and typing, both Esc steps, scope keys and Tab, the right-hand preview and the preview under the list, and Enter on a nested pane. An earlier version was also checked for every Enter action and for opening the popup through the `open` action with a client attached. Typing into the popup itself and pressing the `prefix+shift+f` key were not tested.
+- Windows 11: tested with Herdr 0.9.5-preview. The picker was driven in a Herdr pane: the tree and its hidden rows, the scope bar, normal-mode movement (`j`, `k`, `h`, `l`, `G`), `/` and typing, both Esc steps, scope keys and Tab, the right-hand preview, and Enter on a nested pane. The current layout was checked at 80x24 and 160x45: both scope bar forms, the `v` toggle (right column off, lower-half preview on), filtering and the `c` scope. Herdr accepted the explicit popup size the `open` action passes; the action choosing it from a live terminal was covered by unit tests only. An earlier version was also checked for every Enter action and for opening the popup through the `open` action with a client attached. Typing into the popup itself and pressing the `prefix+shift+f` key were not tested.
 - Linux and macOS: covered by unit tests and platform-neutral code only. Not run.
 
 ## Known limits

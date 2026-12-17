@@ -146,11 +146,19 @@ export class PreviewLoader {
   }
 }
 
-/** Splits screen text into lines and drops trailing blank lines. */
+/**
+ * Splits screen text into lines, one per source line: trailing spaces of each line and trailing
+ * blank lines are dropped. Lines are never wrapped here; `render` cuts long ones with `…`.
+ */
 export function screenLines(text: string): string[] {
-  const lines = text.split(/\r?\n/);
-  while (lines.length > 0 && (lines[lines.length - 1] ?? "").trim() === "") lines.pop();
-  return lines;
+  const lines = text.split(/\r?\n/).map((l) => l.trimEnd());
+  return trimTrailingBlank(lines);
+}
+
+function trimTrailingBlank(lines: readonly string[]): string[] {
+  let n = lines.length;
+  while (n > 0 && (lines[n - 1] ?? "").trim() === "") n--;
+  return lines.slice(0, n);
 }
 
 const README_NAMES = ["README.md", "readme.md", "Readme.md"];
@@ -212,9 +220,13 @@ export function itemPreviewSource(item: Item, client: PreviewClient): PreviewSou
   };
 }
 
-/** Lines that fit `rows` preview rows: the top of a README, the bottom of a pane screen. */
+/**
+ * Lines that fit `rows` preview rows: the top of a README, the last non-blank lines of a pane
+ * screen (or of any other preview). Trailing blank lines never take a row.
+ */
 export function fitPreview(item: Item, lines: readonly string[], rows: number): string[] {
   const n = Math.max(0, Math.floor(rows));
   if (n === 0) return [];
-  return item.kind === "project" ? lines.slice(0, n) : lines.slice(Math.max(0, lines.length - n));
+  const kept = trimTrailingBlank(lines);
+  return item.kind === "project" ? kept.slice(0, n) : kept.slice(Math.max(0, kept.length - n));
 }

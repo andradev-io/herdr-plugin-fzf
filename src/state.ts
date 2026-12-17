@@ -5,10 +5,10 @@
 // selectable row when there is one (section headers are skipped).
 import { nextScope, parseQuery } from "./query.js";
 import { buildRows, type Row } from "./tree.js";
-import { clampOffset, listRows, type KeyEvent, type Mode, type Size, type ViewState } from "./tui.js";
+import { clampOffset, listRows, previewShown, previewWanted, type KeyEvent, type Mode, type PreviewMode, type Size, type ViewState } from "./tui.js";
 import { SCOPES, type Item, type Scope } from "./types.js";
 
-export type { Mode } from "./tui.js";
+export type { Mode, PreviewMode } from "./tui.js";
 
 export interface Preview {
   title: string;
@@ -27,7 +27,12 @@ export interface PickerState {
   readonly selected: number;
   readonly offset: number;
   readonly message: string | null;
+  /** Preview text for the selection; null when none is loaded or none is shown. */
   readonly preview: Preview | null;
+  /** Preview toggle (`v`, Ctrl+O); see `PreviewMode` in tui.ts. */
+  readonly previewMode: PreviewMode;
+  /** False when the preview is turned off in the config: the toggle does nothing. */
+  readonly previewAllowed: boolean;
 }
 
 export type Effect = { type: "none" } | { type: "cancel" } | { type: "accept"; item: Item };
@@ -78,8 +83,13 @@ function compute(items: readonly Item[], query: string, tabScope: Scope): { rows
   return buildRows(items, { scope: parsed.scope ?? tabScope, query: parsed.query });
 }
 
-function visible(state: Pick<PickerState, "preview">, size: Size): number {
-  return listRows(size, state.preview !== null);
+/** Whether a preview takes room on screen at this size (wanted by the toggle and loaded). */
+function shows(state: Pick<PickerState, "preview" | "previewMode">, size: Size | undefined): boolean {
+  return size !== undefined && previewShown(state, size.cols);
+}
+
+function visible(state: Pick<PickerState, "preview" | "previewMode">, size: Size): number {
+  return listRows(size, shows(state, size));
 }
 
 /** Offset that shows `sel`, and the section header right above it when `sel` is the first row in view. */
@@ -92,7 +102,7 @@ function offsetFor(rows: readonly Row[], sel: number, offset: number, size: Size
 }
 
 export function initState(
-  opts: { items?: readonly Item[]; scope?: Scope; query?: string; message?: string | null; mode?: Mode } = {},
+  opts: { items?: readonly Item[]; scope?: Scope; query?: string; message?: string | null; mode?: Mode; preview?: boolean } = {},
 ): PickerState {
   const items = opts.items ?? [];
   const query = opts.query ?? "";
@@ -108,6 +118,8 @@ export function initState(
     offset: 0,
     message: opts.message ?? null,
     preview: null,
+    previewMode: opts.preview === false ? "hidden" : "auto",
+    previewAllowed: opts.preview !== false,
   };
 }
 
@@ -115,14 +127,14 @@ export function initState(
 function refilter(state: PickerState, query: string, tabScope: Scope, size?: Size): PickerState {
   const { rows, best } = compute(state.items, query, tabScope);
   const selected = Math.max(0, best);
-  return { ...state, query, tabScope, rows, selected, offset: offsetFor(rows, selected, 0, size, state.preview !== null) };
+  return { ...state, query, tabScope, rows, selected, offset: offsetFor(rows, selected, 0, size, shows(state, size)) };
 }
 
 function select(state: PickerState, selected: number, size: Size): PickerState {
   const count = state.rows.length;
   if (count === 0) return { ...state, selected: 0, offset: 0 };
   const sel = Math.min(count - 1, Math.max(0, selected));
-  return { ...state, selected: sel, offset: offsetFor(state.rows, sel, state.offset, size, state.preview !== null) };
+  return { ...state, selected: sel, offset: offsetFor(state.rows, sel, state.offset, size, shows(state, size)) };
 }
 
 function isSelectable(rows: readonly Row[], i: number): boolean {
@@ -220,6 +232,13 @@ function accept(state: PickerState): Step {
   return item === undefined ? same(state) : { state, effect: { type: "accept", item } };
 }
 
+/** Flips what the user sees: a visible preview is hidden, a hidden one is shown (at any width). */
+function togglePreview(state: PickerState, size: Size): PickerState {
+  if (!state.previewAllowed) return state;
+  const next: PickerState = { ...state, previewMode: previewWanted(state.previewMode, size.cols) ? "hidden" : "shown" };
+  return { ...next, offset: offsetFor(next.rows, next.selected, next.offset, size, shows(next, size)) };
+}
+
 function setScope(state: PickerState, scope: Scope, size: Size): PickerState {
   return scope === state.tabScope ? state : refilter(state, state.query, scope, size);
 }
@@ -242,6 +261,8 @@ function normalChar(state: PickerState, c: string, size: Size): Step {
       return same(last(state, size));
     case "/":
       return same({ ...state, mode: "filter" });
+    case "v":
+      return same(togglePreview(state, size));
     case "q":
       return { state, effect: { type: "cancel" } };
     default:
@@ -277,6 +298,8 @@ function stepNormal(state: PickerState, event: KeyEvent, size: Size): Step {
       return same(refilter(state, state.query, nextScope(state.tabScope, 1), size));
     case "shift-tab":
       return same(refilter(state, state.query, nextScope(state.tabScope, -1), size));
+    case "ctrl-o":
+      return same(togglePreview(state, size));
     case "enter":
       return accept(state);
     case "escape":
@@ -305,6 +328,8 @@ function stepFilter(state: PickerState, event: KeyEvent, size: Size): Step {
       return same(refilter(state, state.query, nextScope(state.tabScope, 1), size));
     case "shift-tab":
       return same(refilter(state, state.query, nextScope(state.tabScope, -1), size));
+    case "ctrl-o":
+      return same(togglePreview(state, size));
     case "enter":
       return accept(state);
     case "escape":
@@ -333,20 +358,28 @@ export function setItems(state: PickerState, items: readonly Item[], size?: Size
     const at = rows.findIndex((r) => r.item !== null && identity(r.item) === id);
     if (at >= 0) selected = at;
   }
-  return { ...state, items, rows, selected, offset: offsetFor(rows, selected, state.offset, size, state.preview !== null) };
+  return { ...state, items, rows, selected, offset: offsetFor(rows, selected, state.offset, size, shows(state, size)) };
 }
 
 /** Keeps the selection visible after a terminal resize. */
 export function resize(state: PickerState, size: Size): PickerState {
-  return { ...state, offset: offsetFor(state.rows, state.selected, state.offset, size, state.preview !== null) };
+  return { ...state, offset: offsetFor(state.rows, state.selected, state.offset, size, shows(state, size)) };
 }
 
 export function setMessage(state: PickerState, message: string | null): PickerState {
   return state.message === message ? state : { ...state, message };
 }
 
-export function setPreview(state: PickerState, preview: Preview | null): PickerState {
-  return { ...state, preview };
+/** New preview text; with `size`, the scroll offset is fitted to the list height the preview leaves. */
+export function setPreview(state: PickerState, preview: Preview | null, size?: Size): PickerState {
+  const next = { ...state, preview };
+  if (size === undefined) return next;
+  return { ...next, offset: offsetFor(next.rows, next.selected, next.offset, size, shows(next, size)) };
+}
+
+/** Whether the toggle and the width ask for a preview (the picker loads one only then). */
+export function previewRequested(state: Pick<PickerState, "previewMode">, size: Size): boolean {
+  return previewWanted(state.previewMode, size.cols);
 }
 
 export function toView(state: PickerState): ViewState {
@@ -359,6 +392,7 @@ export function toView(state: PickerState): ViewState {
     rows: state.rows as Row[],
     selected: state.selected,
     offset: state.offset,
+    previewMode: state.previewMode,
     preview: state.preview,
     message: state.message,
   };
