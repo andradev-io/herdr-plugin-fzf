@@ -1,6 +1,6 @@
 # herdr-fzf
 
-A fuzzy picker for the [Herdr](https://github.com/herdrdev/herdr) terminal multiplexer. One key opens a floating popup where you type to filter the sessions, workspaces, tabs, panes and agents of the current session, plus project folders you configure, and Enter jumps to the selected one.
+A fuzzy picker for the [Herdr](https://github.com/herdrdev/herdr) terminal multiplexer. One key opens a floating popup listing the sessions, workspaces, tabs, panes and agents of the current session as a tree, plus project folders you configure and saved Claude Code conversations. Move with vim-style keys or press `/` and type to filter; Enter jumps to the selected one.
 
 It is inspired by `andrewchng/herdr-sessionizer`, but it has no fzf or Bun dependency (the picker is built in, written in TypeScript on Node) and it runs on Windows.
 
@@ -50,26 +50,90 @@ Run one from a shell with `herdr plugin action invoke <action>`. If a popup is a
 
 ## Using the picker
 
+The picker has two modes. It opens in normal mode (see `startMode` below to change that): single keys move, pick a scope, open and quit. Press `/` to switch to filter mode, where what you type filters the list.
+
+### Normal mode
+
 | Key | Action |
 | --- | --- |
-| typing | filter the list (fuzzy match, matched letters highlighted) |
-| Up / Down, Ctrl+P / Ctrl+N | move the selection (wraps around) |
-| PageUp / PageDown | move by one page |
-| Home / End | first / last item |
-| Tab / Shift+Tab | cycle the scope: all, session, workspace, tab, pane, agent, project |
-| Backspace | delete one character |
-| Ctrl+U | clear the query |
-| Ctrl+W | delete the last word |
+| `j` / Down, `k` / Up | move the selection (wraps around) |
+| `h` / Left | select the parent row (a pane's tab or workspace, a tab's workspace) |
+| `l` / Right | select the first row under the selected one |
+| `g` / Home, `G` / End | first / last row |
+| PageUp / PageDown, Ctrl+P / Ctrl+N | move by one page / one row |
+| `/` | filter mode; the query is kept and you keep editing it |
+| `0` `s` `w` `t` `p` `a` `d` `c` | scope: all, sessions, workspaces, tabs, panes, agents, project directories, Claude sessions |
+| Tab / Shift+Tab | cycle the scope |
 | Enter | jump to the selected item |
-| Esc, Ctrl+C | close without doing anything |
+| Esc | clear the query; with no query, close |
+| `q`, Ctrl+C | close without doing anything |
 
-The scope shows at the right of the prompt. The footer shows `matches/total` and any warning, for example a config problem.
+Other letters do nothing in normal mode.
 
-When the popup is at least 80 columns wide, a preview column shows the visible screen of the selected pane (for a workspace or tab, its focused pane) or the first lines of a project's `README.md`.
+### Filter mode
+
+| Key | Action |
+| --- | --- |
+| typing | add to the query (fuzzy match, matched letters highlighted) |
+| Backspace | delete one character; on an empty query, back to normal mode |
+| Ctrl+U, Ctrl+W | clear the query, delete the last word |
+| Up / Down, Ctrl+P / Ctrl+N, PageUp / PageDown | move the selection |
+| Tab / Shift+Tab | cycle the scope |
+| Enter | jump to the selected item |
+| Esc | back to normal mode, keeping the query |
+| Ctrl+C | close without doing anything |
+
+### The screen
+
+The top row is the prompt: in filter mode `> ` and the query, in normal mode the query dimmed (or `/ to filter`). The mode, `[normal]` or `[filter]`, shows at its right. The second row lists every scope with its key and marks the active one; on a narrow popup only the keys are shown, plus the active scope's name. The footer shows `selected/count`, any warning (for example a config problem) and key hints.
+
+In the `all` scope the list is a tree of the current session:
+
+```
+ alex                                       2 tabs · C:\Users\alex
+   1                                                           tab
+     pwsh
+     vim                                         C:\Users\alex\src
+   2                                                           tab
+     claude  claude working
+ Sessions
+   default                                                 current
+   another                                                 stopped
+ Claude
+   fix the footer row                     invented-app · 2h · main
+```
+
+- Workspaces, with their tabs under them and the panes under the tabs.
+- A workspace with one tab shows no tab row: its panes sit directly under it. A tab (or such a workspace) with one pane shows no pane row, unless an agent runs in it. A workspace with one tab and one pane is a single row.
+- An agent is shown on its pane as a badge: its name (or kind) and status.
+- Details are not repeated: a workspace shows its tab count (when more than one) and the folder of its focused pane, a tab shows `tab` when its name is only a number, a pane shows its folder only when it differs from the workspace's. Ids such as `w1:p2` appear only when two rows side by side have the same name.
+- Then the sections `Sessions` (every session; the workspaces of other running sessions are nested under them), `Projects` and `Claude`. A section with nothing in it is left out. Section titles cannot be selected.
+
+When you type a query in the `all` scope, nothing is hidden: every matching row is shown in tree order with the rows above it (those are dimmed when they do not match themselves), and the selection starts on the best match.
+
+The other scopes are flat lists of one kind, each row tagged with its kind (`wks`, `tab`, `pan`, `agt`, `ses`, `dir`, `cld`) and with its workspace and tab in the detail. Running agents are listed as rows in the `agents` scope.
+
+When the popup is at least 80 columns wide, a preview column at the right shows the visible screen of the selected pane (for a workspace or tab, its focused pane), the first lines of a project's `README.md`, or the last prompts of a Claude session. On a narrower popup with at least 16 rows, the preview takes about a third of the rows under the list instead. Smaller than that, there is no preview.
+
+### Query syntax
+
+Words separated by spaces must all match. Matching ignores case unless the word has an uppercase letter.
+
+| Word | Matches |
+| --- | --- |
+| `abc` | fuzzy: the letters in order, with gaps allowed |
+| `'abc` | contains `abc` exactly |
+| `^abc` | starts with `abc` |
+| `abc$` | ends with `abc` |
+| `^abc$` | is exactly `abc` |
+| `!abc` | does not contain `abc` |
+| `!^abc`, `!abc$` | does not start / end with `abc` |
+
+An operator typed alone (`'`, `^`, `!`) is ignored until text follows it. A word found in an item's name ranks it above items where the word only appears in the detail.
 
 ### Scope prefixes
 
-Start the query with one of these letters and a space to narrow the list while the prefix is there. It overrides the Tab scope.
+In filter mode, start the query with one of these letters and a space to narrow the list while the prefix is there. It overrides the scope chosen with a key or Tab.
 
 | Prefix | Scope |
 | --- | --- |
@@ -79,6 +143,7 @@ Start the query with one of these letters and a space to narrow the list while t
 | `p ` | panes |
 | `a ` | agents |
 | `d ` | project directories |
+| `c ` | Claude sessions |
 
 Example: `w api` lists only workspaces matching "api".
 
@@ -92,12 +157,21 @@ Example: `w api` lists only workspaces matching "api".
 | agent | focuses the agent's pane |
 | project, already open | focuses the workspace that has a pane in that folder |
 | project, not open | creates a workspace in that folder, labelled with the folder name, and focuses it |
+| Claude session | resumes it (see Claude sessions) |
 | current session | nothing |
 | another session | shows a notification with `herdr session attach <name>` |
 
 ### Other sessions
 
-Herdr has no way to move an attached client to another session. The picker lists every session; stopped sessions are listed but not read. Items inside other running sessions are listed too (`otherSessions`), marked with `@<session>`. For those, Enter focuses the target inside that session and then shows the `herdr session attach <name>` command; you have to run that command yourself. This cross-session path is covered by unit tests but was not run against a second live session.
+Herdr has no way to move an attached client to another session. The picker lists every session; stopped sessions are listed but not read. Items inside other running sessions are listed too (`otherSessions`): nested under their session in the tree, marked with `@<session>` in the flat scopes. For those, Enter focuses the target inside that session and then shows the `herdr session attach <name>` command; you have to run that command yourself. This cross-session path is covered by unit tests but was not run against a second live session.
+
+### Claude sessions
+
+Saved Claude Code conversations are listed newest first (scope key `c`, prefix `c `). They are read from `~/.claude/projects`, or `$CLAUDE_CONFIG_DIR/projects` when that variable is set; only the start and the end of each file are read. A row shows the conversation's title, its folder, its age and its git branch, and the preview shows its last prompts.
+
+Enter resumes the conversation with `claude --resume <id>` in its original folder: in a new tab of a workspace that already has a pane in that folder, otherwise in a new workspace. Resuming a real conversation from the picker has not been tested yet.
+
+Set `claudeSessions` to `false` to hide them, and `claudeSessionsMax` to change how many are listed.
 
 ## Configuration
 
@@ -114,7 +188,10 @@ On Windows it is `%APPDATA%\herdr\plugins\config\andradev-io.herdr-fzf`. A start
   "projectRoots": ["~/code", "D:\\work"],
   "projectDepth": 1,
   "preview": true,
-  "otherSessions": true
+  "otherSessions": true,
+  "claudeSessions": true,
+  "claudeSessionsMax": 50,
+  "startMode": "normal"
 }
 ```
 
@@ -122,8 +199,11 @@ On Windows it is `%APPDATA%\herdr\plugins\config\andradev-io.herdr-fzf`. A start
 | --- | --- | --- |
 | `projectRoots` | `[]` | Folders whose subfolders are listed as projects. A leading `~` is your home folder. |
 | `projectDepth` | `1` | How many levels below each root to list, 1 to 4. Folders starting with `.` and `node_modules` are skipped. |
-| `preview` | `true` | Show the preview column. |
+| `preview` | `true` | Show the preview. |
 | `otherSessions` | `true` | List the contents of other running sessions. |
+| `claudeSessions` | `true` | List saved Claude Code conversations. |
+| `claudeSessionsMax` | `50` | How many conversations to list, 1 to 500. |
+| `startMode` | `"normal"` | Mode the picker opens in: `"normal"` (keys move and pick) or `"filter"` (typing filters right away). |
 
 A field with a wrong type falls back to its default and the picker shows a one-line warning; invalid JSON means all defaults.
 
@@ -149,7 +229,7 @@ Use a named test session (`herdr --session <name>`) so your own sessions are not
 
 ## Platform status
 
-- Windows 11: tested with Herdr 0.9.5-preview. The picker was driven in a Herdr pane (filtering, scopes, every key above, preview, every Enter action, Esc and Ctrl+C), and the popup was opened through the `open` action with a client attached and drew the list. Typing into the popup itself and pressing the `prefix+shift+f` key were not tested.
+- Windows 11: tested with Herdr 0.9.5-preview. The picker was driven in a Herdr pane: the tree and its hidden rows, the scope bar, normal-mode movement (`j`, `k`, `h`, `l`, `G`), `/` and typing, both Esc steps, scope keys and Tab, the right-hand preview and the preview under the list, and Enter on a nested pane. An earlier version was also checked for every Enter action and for opening the popup through the `open` action with a client attached. Typing into the popup itself and pressing the `prefix+shift+f` key were not tested.
 - Linux and macOS: covered by unit tests and platform-neutral code only. Not run.
 
 ## Known limits

@@ -7,6 +7,7 @@
 // width table here.
 
 import { writeSync } from "node:fs";
+import { rowOffsets } from "./tree.js";
 import type { Item, Kind, Scope } from "./types.js";
 
 // ---------------------------------------------------------------------------
@@ -273,12 +274,32 @@ export class KeyReader {
 // View state and layout helpers
 // ---------------------------------------------------------------------------
 
+export type Mode = "normal" | "filter";
+
+/** One list row as `render` draws it. `item` is null for a section header. */
+export interface ViewRow {
+  item: Item | null;
+  /** Indent level: two columns per level. */
+  depth: number;
+  label: string;
+  detail: string;
+  /** Extra text drawn after the label (a pane's agent and its status). */
+  badge?: string;
+  selectable: boolean;
+  /** Shown only as the ancestor of a match: drawn dimmed. */
+  dim: boolean;
+  /** Indexes (JS string indexes) into `rowKey(row)` from tree.ts: label, badge, detail joined by two spaces. */
+  positions: number[];
+}
+
 export interface ViewState {
   query: string;
+  mode: Mode;
+  /** Effective scope: the one highlighted in the scope bar. */
   scope: Scope;
-  /** `positions` index (JS string indexes) into `item.label + (item.detail ? "  " + item.detail : "")`. */
-  results: Array<{ item: Item; positions: number[] }>;
-  total: number;
+  /** Tree layout (scope `all`): no kind tag column. */
+  tree: boolean;
+  rows: ViewRow[];
   selected: number;
   offset: number;
   preview: { title: string; lines: string[] } | null;
@@ -290,9 +311,41 @@ export interface Size {
   rows: number;
 }
 
-/** Number of result rows that fit: everything except the prompt row and the footer row. */
-export function listRows(size: Size): number {
-  return Math.max(0, Math.floor(size.rows) - 2);
+/** Minimum columns for the side-by-side preview. */
+export const PREVIEW_MIN_COLS = 80;
+/** Minimum rows for the preview under the list (narrow terminals). */
+export const PREVIEW_MIN_ROWS = 16;
+
+export interface Layout {
+  /** Rows of the list. */
+  list: number;
+  /** Where the preview goes, or null when it does not fit. */
+  preview: "right" | "bottom" | null;
+  /** Rows of preview text below its title (the title row or the separator line). */
+  previewLines: number;
+}
+
+/**
+ * Screen layout. Row 0 is the prompt, row 1 the scope bar, the last row the footer; the list
+ * fills the rest. With a preview: a right-hand column when `cols >= 80`, else, when
+ * `rows >= 16`, about a third of the rows under the list (a separator line, then the text).
+ */
+export function layout(size: Size, hasPreview: boolean): Layout {
+  const rows = Math.max(0, Math.floor(size.rows) || 0);
+  const cols = Math.max(0, Math.floor(size.cols) || 0);
+  const list = Math.max(0, rows - 3);
+  if (!hasPreview || list === 0) return { list, preview: null, previewLines: 0 };
+  if (cols >= PREVIEW_MIN_COLS) return { list, preview: "right", previewLines: Math.max(0, list - 1) };
+  if (rows >= PREVIEW_MIN_ROWS) {
+    const h = Math.floor(rows / 3);
+    return { list: list - h, preview: "bottom", previewLines: h - 1 };
+  }
+  return { list, preview: null, previewLines: 0 };
+}
+
+/** Number of list rows that fit. */
+export function listRows(size: Size, hasPreview = false): number {
+  return layout(size, hasPreview).list;
 }
 
 /** Returns an offset that keeps `selected` inside the visible window and wastes no rows at the bottom. */
@@ -470,80 +523,161 @@ const KIND_TAGS: Readonly<Record<Kind, string>> = {
   claude: "cld",
 };
 
-/** Key hints in priority order; the footer drops them from the end when space is short. */
-const HINTS = ["enter open", "esc quit", "tab scope", "↑↓ move"];
+/** Scope bar entries: key and word, in SCOPES order. */
+const SCOPE_BAR: ReadonlyArray<{ scope: Scope; key: string; word: string }> = [
+  { scope: "all", key: "0", word: "all" },
+  { scope: "session", key: "s", word: "sessions" },
+  { scope: "workspace", key: "w", word: "workspaces" },
+  { scope: "tab", key: "t", word: "tabs" },
+  { scope: "pane", key: "p", word: "panes" },
+  { scope: "agent", key: "a", word: "agents" },
+  { scope: "project", key: "d", word: "projects" },
+  { scope: "claude", key: "c", word: "claude" },
+];
 
-/** Minimum columns for the side-by-side preview. */
-const PREVIEW_MIN_COLS = 80;
+/** Key hints per mode, in priority order; the footer drops them from the end when space is short. */
+const HINTS: Readonly<Record<Mode, readonly string[]>> = {
+  normal: ["j/k move", "/ filter", "enter open", "q quit"],
+  filter: ["↑↓ move", "esc normal", "enter open", "tab scope"],
+};
 
-function promptLayout(state: ViewState, cols: number): { cells: Cell[]; cursor: number } {
-  const tag = plainCells(`[${state.scope}]`, ST_DIM);
+const NORMAL_HINT = "/ to filter";
+
+/** Cells of `s` (sanitised) whose `src` indexes are shifted by `at`, the start of `s` in the row key. */
+function keyCells(s: string, at: number, st: number, matched: ReadonlySet<number>): Cell[] {
+  const cells = textCells(s, st);
+  for (const cell of cells) {
+    cell.src += at;
+    if (matched.has(cell.src)) cell.st |= ST_MATCH;
+  }
+  return cells;
+}
+
+function promptLayout(state: ViewState, cols: number): { cells: Cell[]; cursor: number | null } {
+  const tag = plainCells(`[${state.mode}]`, ST_DIM);
   const tagW = tag.length + 1;
   const showTag = cols - tagW >= 3;
   const area = showTag ? cols - tagW : cols;
 
-  const sign = plainCells(">", ST_ACCENT | ST_BOLD).concat(plainCells(" "));
-  const query = textCells(state.query);
-  const avail = area - sign.length;
   let left: Cell[];
-  if (avail <= 0) left = sign.slice(0, Math.max(0, area));
-  else if (query.length <= avail) left = sign.concat(query);
-  else left = sign.concat(plainCells("…"), query.slice(query.length - (avail - 1))); // show the tail being typed
-
-  const cursor = Math.max(0, Math.min(left.length, cols - 1));
+  let cursor: number | null = null;
+  if (state.mode === "normal") {
+    left = fit(state.query === "" ? plainCells(NORMAL_HINT, ST_DIM) : textCells(state.query, ST_DIM), area);
+  } else {
+    const sign = plainCells(">", ST_ACCENT | ST_BOLD).concat(plainCells(" "));
+    const query = textCells(state.query);
+    const avail = area - sign.length;
+    if (avail <= 0) left = sign.slice(0, Math.max(0, area));
+    else if (query.length <= avail) left = sign.concat(query);
+    else left = sign.concat(plainCells("…"), query.slice(query.length - (avail - 1))); // show the tail being typed
+    cursor = Math.max(0, Math.min(left.length, cols - 1));
+  }
   if (!showTag) return { cells: left, cursor };
   return { cells: pad(left, area).concat(plainCells(" "), tag), cursor };
 }
 
-/** 0-based column where the terminal cursor belongs: the end of the typed query. */
-export function promptCursor(state: ViewState, size: Size): number {
+/** 0-based column where the terminal cursor belongs (the end of the query), or null to hide it (normal mode). */
+export function promptCursor(state: ViewState, size: Size): number | null {
   return promptLayout(state, Math.max(0, Math.floor(size.cols))).cursor;
 }
 
-function resultCells(
-  entry: { item: Item; positions: number[] },
-  selected: boolean,
-  width: number,
-  color: boolean,
-): Cell[] {
-  const { item } = entry;
-  const sel = selected ? ST_SEL : 0;
-  const combined = item.label + (item.detail ? "  " + item.detail : "");
-  const labelEnd = item.label.length;
-  const matched = new Set(entry.positions);
-
-  let text = textCells(combined);
-  for (const cell of text) {
-    if (cell.src >= labelEnd) cell.st |= ST_DIM;
-    if (matched.has(cell.src)) cell.st |= ST_MATCH;
-    cell.st |= sel;
-  }
-  if (!color) text = bracketMatches(text);
-
-  const marker: Cell = { ch: selected ? "▌" : " ", st: ST_ACCENT, src: -1 };
-  const tag = plainCells(KIND_TAGS[item.kind] ?? "???", ST_ACCENT | sel);
-  const row = [marker, ...tag, { ch: " ", st: sel, src: -1 }, ...text];
-  const cut = fit(row, width);
-  return selected && color ? pad(cut, width, sel) : cut;
+function scopeEntry(e: { key: string; word: string }, active: boolean, withWord: boolean, color: boolean): Cell[] {
+  const text = withWord ? `${e.key} ${e.word}` : e.key;
+  if (!active) return plainCells(text).map((c, i) => (i === 0 ? { ...c, st: ST_ACCENT } : c));
+  if (color) return plainCells(text, ST_SEL | ST_BOLD);
+  return plainCells(`[${text}]`, ST_BOLD);
 }
 
-function footerCells(state: ViewState, cols: number): Cell[] {
-  let left = plainCells(`${state.results.length}/${Math.max(0, state.total)}`);
+/** Every scope with its key; when that does not fit, only the keys, the active scope keeping its word. */
+function scopeBarCells(scope: Scope, cols: number, color: boolean): Cell[] {
+  const build = (words: "all" | "active" | "none", sep: string): Cell[] => {
+    let out = plainCells(" ");
+    SCOPE_BAR.forEach((e, i) => {
+      if (i > 0) out = out.concat(plainCells(sep));
+      const active = e.scope === scope;
+      out = out.concat(scopeEntry(e, active, words === "all" || (words === "active" && active), color));
+    });
+    return out;
+  };
+  for (const [words, sep] of [["all", "  "], ["active", " "], ["none", " "]] as const) {
+    const cells = build(words, sep);
+    if (cells.length <= cols) return cells;
+  }
+  return fit(build("none", " "), cols);
+}
+
+function headerCells(row: ViewRow, width: number): Cell[] {
+  const indent = plainCells(" " + "  ".repeat(Math.max(0, row.depth)));
+  return fit(indent.concat(textCells(row.label, ST_DIM | ST_BOLD)), width);
+}
+
+function rowCells(row: ViewRow, selected: boolean, width: number, color: boolean, tree: boolean): Cell[] {
+  if (row.item === null) return headerCells(row, width);
+  const sel = selected ? ST_SEL : 0;
+  const base = row.dim ? ST_DIM : 0;
+  const matched = new Set(row.positions);
+  const offsets = rowOffsets(row);
+
+  let label = keyCells(row.label, 0, base, matched);
+  let badge = row.badge ? keyCells(row.badge, offsets.badge, ST_ACCENT | base, matched) : [];
+  let detail = row.detail ? keyCells(row.detail, offsets.detail, ST_DIM, matched) : [];
+  if (!color) {
+    label = bracketMatches(label);
+    badge = bracketMatches(badge);
+    detail = bracketMatches(detail);
+  }
+
+  let left: Cell[] = [{ ch: selected ? "▌" : " ", st: ST_ACCENT, src: -1 }];
+  left = left.concat(plainCells("  ".repeat(Math.max(0, row.depth))));
+  if (!tree) left = left.concat(plainCells(KIND_TAGS[row.item.kind] ?? "???", ST_ACCENT), plainCells(" "));
+  left = left.concat(label);
+  if (badge.length > 0) left = left.concat(plainCells("  "), badge);
+
+  let cells: Cell[];
+  if (detail.length === 0) cells = fit(left, width);
+  else if (left.length + 2 + detail.length <= width) cells = pad(left, width - detail.length).concat(detail);
+  else cells = fit(left.concat(plainCells("  "), detail), width);
+  for (const cell of cells) cell.st |= sel;
+  return selected && color ? pad(cells, width, sel) : cells;
+}
+
+/** 1-based position of the selection among the selectable rows, and their count. */
+function selectionCount(state: ViewState, selected: number): { pos: number; count: number } {
+  let pos = 0;
+  let count = 0;
+  state.rows.forEach((r, i) => {
+    if (!r.selectable) return;
+    count++;
+    if (i === selected) pos = count;
+  });
+  return { pos, count };
+}
+
+function footerCells(state: ViewState, selected: number, cols: number): Cell[] {
+  const { pos, count } = selectionCount(state, selected);
+  let left = plainCells(`${pos}/${count}`);
   if (state.message) left = left.concat(plainCells("  "), textCells(state.message, ST_BOLD));
-  for (let k = HINTS.length; k > 0; k--) {
-    const hints = plainCells(HINTS.slice(0, k).join("  "), ST_DIM);
-    if (left.length + 2 + hints.length <= cols) {
-      return pad(left, cols - hints.length).concat(hints);
-    }
+  const hints = HINTS[state.mode];
+  for (let k = hints.length; k > 0; k--) {
+    const text = plainCells("  " + hints.slice(0, k).join("  "), ST_DIM);
+    if (left.length + text.length <= cols) return left.concat(text);
   }
   return fit(left, cols);
 }
 
+/** The line above the bottom preview: `─ title ─────…` across the screen. */
+function separatorCells(title: string, cols: number): Cell[] {
+  const text = textCells(title, ST_BOLD);
+  const head = text.length === 0 ? [] : plainCells("─ ", ST_DIM).concat(text, plainCells(" ", ST_DIM));
+  return fit(head.concat(plainCells("─".repeat(Math.max(0, cols - head.length)), ST_DIM)), cols);
+}
+
 /**
  * Renders a full frame: exactly `size.rows` strings, each at most `size.cols` visible columns.
- * Row 0 is the prompt, the last row the footer, the rows between hold results (and the
- * preview at the right when `cols >= 80`). With `color: false` no escape sequence is emitted:
- * the selected row keeps its `▌` marker and matched runs are wrapped in `[` `]`.
+ * Row 0 is the prompt (mode tag at the right), row 1 the scope bar, the last row the footer;
+ * the list fills the rows between, with the preview at the right (`cols >= 80`) or under the
+ * list (`rows >= 16`), see `layout`. With `color: false` no escape sequence is emitted: the
+ * selected row keeps its `▌` marker, the active scope is wrapped in `[` `]` and matched runs too.
  */
 export function render(state: ViewState, size: Size, opts?: { color?: boolean }): string[] {
   const rows = Math.max(0, Math.floor(size.rows) || 0);
@@ -555,41 +689,47 @@ export function render(state: ViewState, size: Size, opts?: { color?: boolean })
   lines.push(paint(promptLayout(state, cols).cells, color));
   if (rows === 1) return lines;
 
-  const body = listRows({ cols, rows });
-  const count = state.results.length;
+  const count = state.rows.length;
   const selected = count > 0 ? clamp(state.selected, 0, count - 1) : -1;
-  const offset = clampOffset(selected, state.offset, body, count);
+  if (rows >= 3) {
+    const lay = layout({ cols, rows }, state.preview !== null);
+    lines.push(paint(scopeBarCells(state.scope, cols, color), color));
 
-  const preview = state.preview !== null && cols >= PREVIEW_MIN_COLS ? state.preview : null;
-  const listW = preview ? Math.floor((cols - 1) / 2) : cols;
-  const previewW = preview ? cols - 1 - listW : 0;
-  const emptyRow = count === 0 ? Math.floor((body - 1) / 2) : -1;
+    const body = lay.list;
+    const offset = clampOffset(selected, state.offset, body, count);
+    const side = lay.preview === "right" ? state.preview : null;
+    const listW = side ? Math.floor((cols - 1) / 2) : cols;
+    const previewW = side ? cols - 1 - listW : 0;
+    const emptyRow = count === 0 ? Math.floor((body - 1) / 2) : -1;
 
-  for (let r = 0; r < body; r++) {
-    let list: Cell[];
-    const idx = offset + r;
-    const entry = state.results[idx];
-    if (entry) {
-      list = resultCells(entry, idx === selected, listW, color);
-    } else if (r === emptyRow) {
-      const msg = "no matches";
-      list = fit(plainCells(" ".repeat(Math.max(0, Math.floor((listW - msg.length) / 2))) + msg, ST_DIM), listW);
-    } else {
-      list = [];
+    for (let r = 0; r < body; r++) {
+      let list: Cell[];
+      const idx = offset + r;
+      const row = state.rows[idx];
+      if (row) {
+        list = rowCells(row, idx === selected && row.selectable, listW, color, state.tree);
+      } else if (r === emptyRow) {
+        const msg = "no matches";
+        list = fit(plainCells(" ".repeat(Math.max(0, Math.floor((listW - msg.length) / 2))) + msg, ST_DIM), listW);
+      } else {
+        list = [];
+      }
+      if (!side) {
+        lines.push(paint(list, color));
+        continue;
+      }
+      const right = r === 0 ? textCells(side.title, ST_BOLD) : textCells(side.lines[r - 1] ?? "");
+      lines.push(paint(pad(list, listW).concat({ ch: "│", st: ST_DIM, src: -1 }, fit(right, previewW)), color));
     }
 
-    if (!preview) {
-      lines.push(paint(list, color));
-      continue;
+    if (lay.preview === "bottom") {
+      const p = state.preview;
+      lines.push(paint(separatorCells(p?.title ?? "", cols), color));
+      for (let r = 0; r < lay.previewLines; r++) lines.push(paint(fit(textCells(p?.lines[r] ?? ""), cols), color));
     }
-    let right: Cell[];
-    if (r === 0) right = textCells(preview.title, ST_BOLD);
-    else right = textCells(preview.lines[r - 1] ?? "");
-    const row = pad(list, listW).concat({ ch: "│", st: ST_DIM, src: -1 }, fit(right, previewW));
-    lines.push(paint(row, color));
   }
 
-  lines.push(paint(footerCells(state, cols), color));
+  lines.push(paint(footerCells(state, selected, cols), color));
   return lines;
 }
 
@@ -676,9 +816,10 @@ export class Terminal {
    * Repaints in one write: each line at an absolute row, erase-to-end-of-line only when the
    * line is shorter than the screen (erasing after a full-width line would clear its last
    * column), rows below the frame cleared, then the cursor placed at the end of the prompt.
-   * `cursorCol` (0-based, see promptCursor) overrides the guess made from line 0.
+   * `cursorCol` (0-based, see promptCursor) overrides the guess made from line 0; null keeps
+   * the cursor hidden.
    */
-  draw(lines: string[], cursorCol?: number): void {
+  draw(lines: string[], cursorCol?: number | null): void {
     if (!this.started || this.stopped) return;
     this.output.write(frameSequence(lines, this.size(), cursorCol));
   }
@@ -708,9 +849,9 @@ export class Terminal {
 /**
  * The bytes `Terminal.draw` writes for a frame. Rows below the frame are cleared only when the
  * frame is shorter than the screen: on a full frame the cursor move past the last row is clamped
- * to that row, and the clear would erase it (the footer).
+ * to that row, and the clear would erase it (the footer). `cursorCol` null leaves the cursor hidden.
  */
-export function frameSequence(lines: readonly string[], size: Size, cursorCol?: number): string {
+export function frameSequence(lines: readonly string[], size: Size, cursorCol?: number | null): string {
   const { cols, rows } = size;
   let out = "\x1b[?2026h\x1b[?25l"; // synchronized update (ignored where unsupported)
   lines.forEach((line, i) => {
@@ -718,12 +859,13 @@ export function frameSequence(lines: readonly string[], size: Size, cursorCol?: 
     if (visibleWidth(line) < cols) out += "\x1b[K";
   });
   if (lines.length < rows) out += `\x1b[${lines.length + 1};1H\x1b[J`;
+  if (cursorCol === null) return out + "\x1b[?2026l";
   const col = cursorCol ?? guessPromptEnd(lines[0] ?? "");
   out += `\x1b[1;${Math.max(1, Math.min(cols, col + 1))}H\x1b[?25h\x1b[?2026l`;
   return out;
 }
 
-/** Column after the prompt text in a rendered prompt row, ignoring the `[scope]` tag at the right. */
+/** Column after the prompt text in a rendered prompt row, ignoring the `[mode]` tag at the right. */
 function guessPromptEnd(line: string): number {
   let text = stripAnsi(line).trimEnd();
   const tag = text.lastIndexOf(" [");

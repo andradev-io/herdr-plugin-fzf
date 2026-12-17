@@ -71,6 +71,7 @@ export function snapshotItems(snapshot: SessionSnapshot, opts: { session?: strin
     const paneCount = w.pane_count ?? panes.filter((p) => p.workspace_id === w.workspace_id).length;
     const target: Record<string, string> = { workspace_id: w.workspace_id };
     if (preview !== undefined) target.preview_pane_id = preview;
+    if (cwd !== undefined) target.cwd = cwd;
     items.push({
       kind: "workspace",
       id: prefix + w.workspace_id,
@@ -95,12 +96,14 @@ export function snapshotItems(snapshot: SessionSnapshot, opts: { session?: strin
 
   for (const p of panes) {
     const cwd = nonEmpty(p.cwd);
+    const target: Record<string, string> = { workspace_id: p.workspace_id, tab_id: p.tab_id, pane_id: p.pane_id, preview_pane_id: p.pane_id };
+    if (cwd !== undefined) target.cwd = cwd;
     items.push({
       kind: "pane",
       id: prefix + p.pane_id,
       label: nonEmpty(p.label) ?? nonEmpty(p.title) ?? (cwd === undefined ? undefined : lastSegment(cwd)) ?? p.pane_id,
       detail: joinDetail(session, [p.pane_id, wsLabel.get(p.workspace_id) ?? p.workspace_id, tabLabel(p.tab_id), cwd]),
-      target: withSession({ workspace_id: p.workspace_id, tab_id: p.tab_id, pane_id: p.pane_id, preview_pane_id: p.pane_id }),
+      target: withSession(target),
     });
   }
 
@@ -108,18 +111,22 @@ export function snapshotItems(snapshot: SessionSnapshot, opts: { session?: strin
     // Label: the agent's name, else its kind and the folder it runs in ("claude herdr-plugin-fzf").
     const kindName = nonEmpty(a.agent) ?? nonEmpty(a.display_agent);
     const cwd = nonEmpty(a.cwd) ?? nonEmpty(paneById.get(a.pane_id)?.cwd);
+    const status = nonEmpty(a.agent_status) ?? "unknown";
     const unnamed = [kindName, cwd === undefined ? undefined : lastSegment(cwd)].filter((x): x is string => x !== undefined).join(" ");
     items.push({
       kind: "agent",
       id: prefix + a.pane_id,
       label: nonEmpty(a.name) ?? (unnamed === "" ? a.pane_id : unnamed),
-      detail: joinDetail(session, [kindName, nonEmpty(a.agent_status) ?? "unknown", wsLabel.get(a.workspace_id) ?? a.workspace_id]),
+      detail: joinDetail(session, [kindName, status, wsLabel.get(a.workspace_id) ?? a.workspace_id]),
       target: withSession({
         workspace_id: a.workspace_id,
         tab_id: a.tab_id,
         pane_id: a.pane_id,
         agent: nonEmpty(a.name) ?? a.pane_id,
         preview_pane_id: a.pane_id,
+        // For the tree's pane badge: the agent's name (or kind) and status.
+        agent_badge: nonEmpty(a.name) ?? kindName ?? "agent",
+        agent_status: status,
       }),
     });
   }

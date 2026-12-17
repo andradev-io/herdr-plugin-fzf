@@ -15,7 +15,8 @@
 - `src/` — TypeScript sources, compiled to `dist/`
 - `src/open.ts` — open/open-projects action: `openArgs` + `runOpen`, plugin pane open picker; ui_busy exits 0
 - `src/picker.ts` — pane body: TTY check, config, async loadItems, key loop on the state reducer, preview, accept/cancel, terminal always restored
-- `src/state.ts` — pure picker reducer: query/scope/results/selection, step(event) -> effect, setItems, toView
+- `src/tree.ts` — pure display rows: tree for scope all (hiding rules, badges, sections), query mode with ancestors, flat scopes; rowParts/rowKey/rowOffsets
+- `src/state.ts` — pure picker reducer over rows: normal/filter modes, query, scope, selection; step(event) -> effect, setItems, toView
 - `src/actions.ts` — runAction per kind; pane falls back to its tab; other-session items use withSession then an attach notification; never throws
 - `src/preview.ts` — PreviewLoader (120 ms debounce, per-key cache, stale results dropped), pane screen and README sources
 - `src/setup.ts` — build step / `setup` action: resolves config path, backs up, appends binding atomically, reloads config; always exits 0

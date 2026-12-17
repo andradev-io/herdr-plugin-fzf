@@ -23,9 +23,10 @@ Tests sit next to their module as `src/*.test.ts` and read recorded Herdr output
 
 Flow: key binding -> Herdr runs the `open` action (`src/open.ts`, no TTY) -> it asks Herdr to open the `picker` pane as a popup -> the popup runs `src/picker.ts` -> on Enter the action runs and the process exits, which closes the popup.
 
-- Pure, unit-tested: `fuzzy.ts` (scoring), `query.ts` (scope prefixes), `state.ts` (reducer: key event in, new state and effect out), `tui.ts` `parseKeys`/`render`/`frameSequence`, `config-patch.ts`, the builders in `sources.ts`.
+- Pure, unit-tested: `fuzzy.ts` (scoring), `query.ts` (scope prefixes), `tree.ts` (items to display rows: tree, hiding rules, sections), `state.ts` (reducer: key event in, new state and effect out), `claude.ts` parsing, `tui.ts` `parseKeys`/`render`/`frameSequence`, `config-patch.ts`, the builders in `sources.ts`.
 - I/O edges, kept thin: `herdr.ts` (CLI through `HERDR_BIN_PATH`; raw socket only for `pane.focus`), `tui.ts` `Terminal`, `picker.ts`, `preview.ts`, `setup.ts`.
-- Highlight positions index into `item.label + "  " + item.detail`. `state.ts` builds that key and `tui.ts` `render` assumes it; change both or neither.
+- Highlight positions index into `rowKey(row)` (label, badge, detail joined by two spaces) from `tree.ts`; `tui.ts` `render` maps them with `rowOffsets`. Ranked text and drawn text must stay identical per row: change both or neither.
+- The picker is modal: normal mode (`hjkl`/arrows, single-letter scopes, `/` to filter) and filter mode (typing). Key tables live in `README.md`; `state.ts` `step` is the single place that maps keys to behaviour.
 - `setup.ts` runs as an install `[[build]]` step and edits the user's Herdr `config.toml`: it must always exit 0, back up before writing, and stay idempotent.
 
 ## Testing against Herdr
@@ -33,7 +34,9 @@ Flow: key binding -> Herdr runs the `open` action (`src/open.ts`, no TTY) -> it 
 - Never test in the user's sessions. Use a named session (`herdr --session fzf-test ...`), stop and delete it afterwards, and `herdr plugin unlink andradev-io.herdr-fzf` (unlink needs a running server).
 - Never run `dist/setup.js` or the `setup` action without `HERDR_CONFIG_PATH` pointing at a temp copy; the same variable gives a test server its own config with the binding.
 - A popup is not a pane and cannot receive `pane send-keys`. To drive the picker headless, open the entrypoint with `plugin pane open ... --placement overlay` and use `pane send-text` / `pane read` on the returned pane id.
-- Not yet verified by anyone: typing inside the real popup and the `prefix+shift+f` key path; Linux and macOS.
+- Splitting a pane in a headless session does not resize the pane's terminal, so live resize cannot be tested that way.
+- The picker can be run without registering the plugin: `herdr --session fzf-test pane run <pane> "node <repo>\dist\picker.js"`, with `HERDR_PLUGIN_CONFIG_DIR` and `CLAUDE_CONFIG_DIR` pointed at temp folders (never the real `~/.claude`).
+- Not yet verified by anyone: typing inside the real popup in the modal layout, resizing a live picker, resuming a real Claude conversation, items of a second live session; Linux and macOS.
 
 ## Session start
 

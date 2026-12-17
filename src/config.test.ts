@@ -35,10 +35,10 @@ test("missing file writes a pretty starter config with the defaults", () => {
   const r = loadConfig(d, HOME);
   assert.equal(r.warning, null);
   assert.equal(r.path, path.join(d, "config.json"));
-  assert.deepEqual(r.config, { projectRoots: [], projectDepth: 1, preview: true, otherSessions: true, claudeSessions: true, claudeSessionsMax: 50 });
+  assert.deepEqual(r.config, { projectRoots: [], projectDepth: 1, preview: true, otherSessions: true, claudeSessions: true, claudeSessionsMax: 50, startMode: "normal" });
   const text = fs.readFileSync(path.join(d, "config.json"), "utf8");
   assert.match(text, /\n {2}"projectDepth": 1/);
-  assert.deepEqual(JSON.parse(text), { projectRoots: [], projectDepth: 1, preview: true, otherSessions: true, claudeSessions: true, claudeSessionsMax: 50 });
+  assert.deepEqual(JSON.parse(text), { projectRoots: [], projectDepth: 1, preview: true, otherSessions: true, claudeSessions: true, claudeSessionsMax: 50, startMode: "normal" });
   // second load reads it back
   assert.deepEqual(loadConfig(d, HOME), r);
 });
@@ -65,7 +65,7 @@ test("invalid JSON falls back to defaults with a one-line warning", () => {
 test("wrong types fall back per field", () => {
   const d = freshDir(JSON.stringify({ projectRoots: "~/src", projectDepth: "2", preview: "no", otherSessions: false, extra: 1 }));
   const r = loadConfig(d, HOME);
-  assert.deepEqual(r.config, { projectRoots: [], projectDepth: 1, preview: true, otherSessions: false, claudeSessions: true, claudeSessionsMax: 50 });
+  assert.deepEqual(r.config, { projectRoots: [], projectDepth: 1, preview: true, otherSessions: false, claudeSessions: true, claudeSessionsMax: 50, startMode: "normal" });
   assert.ok(r.warning);
   assert.match(r.warning, /projectRoots/);
   assert.match(r.warning, /projectDepth/);
@@ -83,7 +83,7 @@ test("valid config is read, roots expanded, unknown keys ignored", () => {
   const d = freshDir(JSON.stringify({ projectRoots: ["~/src", "~", "D:\\work", ""], projectDepth: 2, preview: false, foo: "bar" }));
   const r = loadConfig(d, HOME);
   assert.equal(r.warning, null);
-  assert.deepEqual(r.config, { projectRoots: ["/home/u/src", "/home/u", "D:\\work"], projectDepth: 2, preview: false, otherSessions: true, claudeSessions: true, claudeSessionsMax: 50 });
+  assert.deepEqual(r.config, { projectRoots: ["/home/u/src", "/home/u", "D:\\work"], projectDepth: 2, preview: false, otherSessions: true, claudeSessions: true, claudeSessionsMax: 50, startMode: "normal" });
 });
 
 test("projectDepth is clamped to 1..4", () => {
@@ -121,4 +121,18 @@ test("claudeSessions and claudeSessionsMax: read, per-field fallback, clamp 1..5
   assert.equal(clamp(9999), 500);
   assert.equal(clamp(12.9), 12);
   assert.equal(loadConfig(freshDir('{"claudeSessionsMax": 1e9}'), HOME).warning, null);
+});
+
+test("startMode: normal by default, filter accepted, anything else falls back with a warning", () => {
+  assert.equal(DEFAULT_CONFIG.startMode, "normal");
+  const ok = loadConfig(freshDir(JSON.stringify({ startMode: "filter" })), HOME);
+  assert.equal(ok.warning, null);
+  assert.equal(ok.config.startMode, "filter");
+  const bad = loadConfig(freshDir(JSON.stringify({ startMode: "insert", preview: false })), HOME);
+  assert.equal(bad.config.startMode, "normal");
+  assert.equal(bad.config.preview, false);
+  assert.match(bad.warning ?? "", /startMode must be "normal" or "filter"/);
+  const num = loadConfig(freshDir(JSON.stringify({ startMode: 1 })), HOME);
+  assert.equal(num.config.startMode, "normal");
+  assert.match(num.warning ?? "", /startMode/);
 });

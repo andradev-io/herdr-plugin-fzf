@@ -10,6 +10,8 @@ export interface Config {
   otherSessions: boolean;
   claudeSessions: boolean;
   claudeSessionsMax: number;
+  /** Mode the picker opens in: "normal" (keys move and pick) or "filter" (typing filters). */
+  startMode: "normal" | "filter";
 }
 
 export const DEFAULT_CONFIG: Readonly<Config> = Object.freeze({
@@ -19,6 +21,7 @@ export const DEFAULT_CONFIG: Readonly<Config> = Object.freeze({
   otherSessions: true,
   claudeSessions: true,
   claudeSessionsMax: 50,
+  startMode: "normal",
 });
 
 export const MIN_DEPTH = 1;
@@ -91,6 +94,11 @@ export function parseConfig(raw: unknown, home: string): { config: Config; probl
     const v = o.claudeSessionsMax;
     if (typeof v === "number" && Number.isFinite(v)) config.claudeSessionsMax = clampClaudeMax(v);
     else problems.push("claudeSessionsMax must be a number");
+  }
+  if ("startMode" in o) {
+    const v = o.startMode;
+    if (v === "normal" || v === "filter") config.startMode = v;
+    else problems.push('startMode must be "normal" or "filter"');
   }
   return { config, problems };
 }

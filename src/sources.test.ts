@@ -45,7 +45,7 @@ test("snapshotItems: labels, details and targets", () => {
   const w1 = find(items, "workspace", "w1");
   assert.equal(w1.label, "fzf-alpha");
   assert.equal(w1.detail, "1 tab, 2 panes · E:\\repos\\github\\andradev-io\\herdr-plugin-fzf");
-  assert.deepEqual(w1.target, { workspace_id: "w1", preview_pane_id: "w1:p1" });
+  assert.deepEqual(w1.target, { workspace_id: "w1", preview_pane_id: "w1:p1", cwd: "E:\\repos\\github\\andradev-io\\herdr-plugin-fzf" });
   const w2 = find(items, "workspace", "w2");
   assert.equal(w2.target.preview_pane_id, "w2:p1");
 
@@ -58,12 +58,26 @@ test("snapshotItems: labels, details and targets", () => {
   const p = find(items, "pane", "w1:p2");
   assert.equal(p.label, "herdr-plugin-fzf");
   assert.equal(p.detail, "w1:p2 · fzf-alpha · 1 · E:\\repos\\github\\andradev-io\\herdr-plugin-fzf");
-  assert.deepEqual(p.target, { workspace_id: "w1", tab_id: "w1:t1", pane_id: "w1:p2", preview_pane_id: "w1:p2" });
+  assert.deepEqual(p.target, {
+    workspace_id: "w1",
+    tab_id: "w1:t1",
+    pane_id: "w1:p2",
+    preview_pane_id: "w1:p2",
+    cwd: "E:\\repos\\github\\andradev-io\\herdr-plugin-fzf",
+  });
 
   const a = find(items, "agent", "w2:p2");
   assert.equal(a.label, "reviewer");
   assert.equal(a.detail, "claude · idle · beta proj");
-  assert.deepEqual(a.target, { workspace_id: "w2", tab_id: "w2:t2", pane_id: "w2:p2", agent: "reviewer", preview_pane_id: "w2:p2" });
+  assert.deepEqual(a.target, {
+    workspace_id: "w2",
+    tab_id: "w2:t2",
+    pane_id: "w2:p2",
+    agent: "reviewer",
+    preview_pane_id: "w2:p2",
+    agent_badge: "reviewer",
+    agent_status: "idle",
+  });
 
   for (const it of items.filter((i) => i.kind !== "workspace")) {
     assert.ok(it.target.workspace_id && it.target.tab_id, `${it.kind} ${it.id} carries ids`);
@@ -121,7 +135,18 @@ test("snapshotItems: agent rows carry kind, folder and status", () => {
   const a4 = find(items, "agent", "w1:p4");
   assert.equal(a4.label, "reviewer");
   assert.equal(a4.detail, "claude · done · ws");
-  assert.deepEqual(a4.target, { workspace_id: "w1", tab_id: "w1:t1", pane_id: "w1:p4", agent: "reviewer", preview_pane_id: "w1:p4" });
+  assert.deepEqual(a4.target, {
+    workspace_id: "w1",
+    tab_id: "w1:t1",
+    pane_id: "w1:p4",
+    agent: "reviewer",
+    preview_pane_id: "w1:p4",
+    agent_badge: "reviewer",
+    agent_status: "done",
+  });
+  assert.equal(a1.target.agent_badge, "claude", "unnamed agent: badge is its kind");
+  assert.equal(a3.target.agent_badge, "agent");
+  assert.equal(a3.target.agent_status, "unknown");
 });
 
 test("snapshotItems with a session: prefixed ids and details, merge stays unique", () => {
@@ -233,7 +258,7 @@ test("findProjects: a symlink loop is listed but not entered", async (t) => {
 // ---- loadItems with a fake client ----
 
 // claudeSessions off by default: tests must never read the real ~/.claude.
-const CONFIG: Config = { projectRoots: [], projectDepth: 1, preview: true, otherSessions: true, claudeSessions: false, claudeSessionsMax: 50 };
+const CONFIG: Config = { projectRoots: [], projectDepth: 1, preview: true, otherSessions: true, claudeSessions: false, claudeSessionsMax: 50, startMode: "normal" };
 
 function runningList(): SessionList {
   return {

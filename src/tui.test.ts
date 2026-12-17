@@ -5,6 +5,7 @@ import {
   frameSequence,
   ESCAPE_TIMEOUT_MS,
   KeyReader,
+  layout,
   listRows,
   parseKeys,
   promptCursor,
@@ -13,8 +14,12 @@ import {
   visibleWidth,
   type KeyEvent,
   type KeyTimers,
+  type ViewRow,
   type ViewState,
 } from "./tui.js";
+import type { SessionSnapshot } from "./herdr.js";
+import { sessionItems, snapshotItems } from "./sources.js";
+import { initState, step, toView } from "./state.js";
 import type { Item, Kind } from "./types.js";
 
 // --- parseKeys -------------------------------------------------------------
@@ -239,11 +244,16 @@ test("clampOffset: edge cases", () => {
   assert.equal(clampOffset(1, 0, 10, 3), 0); // fewer results than rows
 });
 
-test("listRows: rows minus prompt and footer, never negative", () => {
-  assert.equal(listRows({ cols: 80, rows: 24 }), 22);
+test("layout and listRows: prompt, scope bar and footer; preview at the right or below", () => {
+  assert.equal(listRows({ cols: 80, rows: 24 }), 21);
   assert.equal(listRows({ cols: 1, rows: 1 }), 0);
-  assert.equal(listRows({ cols: 10, rows: 2 }), 0);
-  assert.equal(listRows({ cols: 10, rows: 3 }), 1);
+  assert.equal(listRows({ cols: 10, rows: 3 }), 0);
+  assert.equal(listRows({ cols: 10, rows: 4 }), 1);
+  assert.deepEqual(layout({ cols: 100, rows: 30 }, true), { list: 27, preview: "right", previewLines: 26 });
+  assert.deepEqual(layout({ cols: 73, rows: 24 }, true), { list: 13, preview: "bottom", previewLines: 7 });
+  assert.deepEqual(layout({ cols: 73, rows: 12 }, true), { list: 9, preview: null, previewLines: 0 });
+  assert.deepEqual(layout({ cols: 73, rows: 24 }, false), { list: 21, preview: null, previewLines: 0 });
+  assert.equal(listRows({ cols: 73, rows: 24 }, true), 13);
 });
 
 // --- render ----------------------------------------------------------------
@@ -252,46 +262,215 @@ function item(kind: Kind, label: string, detail = ""): Item {
   return { kind, id: `${kind}:${label}`, label, detail, target: {} };
 }
 
+function vrow(kind: Kind | null, label: string, detail = "", over: Partial<ViewRow> = {}): ViewRow {
+  return { item: kind === null ? null : item(kind, label, detail), depth: 0, label, detail, selectable: kind !== null, dim: false, positions: [], ...over };
+}
+
+/** A flat view (scope `workspace`-like rows of several kinds) for size and style checks. */
 function state(over: Partial<ViewState> = {}): ViewState {
-  const results = [
-    { item: item("workspace", "herdr-plugin-fzf", "E:\\repos\\herdr-plugin-fzf"), positions: [0, 1, 2] },
-    { item: item("tab", "editor", "herdr-plugin-fzf"), positions: [] },
-    { item: item("agent", "claude", "working"), positions: [0] },
-    { item: item("project", "dotfiles", "/home/me/dotfiles"), positions: [] },
-    { item: item("session", "default"), positions: [] },
-    { item: item("pane", "pane 3", "zsh"), positions: [] },
+  const rows = [
+    vrow("workspace", "herdr-plugin-fzf", "E:\\repos\\herdr-plugin-fzf", { positions: [0, 1, 2] }),
+    vrow("tab", "editor", "herdr-plugin-fzf"),
+    vrow("agent", "claude", "working", { positions: [0] }),
+    vrow("project", "dotfiles", "/home/me/dotfiles"),
+    vrow("session", "default"),
+    vrow("pane", "pane 3", "zsh"),
   ];
-  return {
-    query: "her",
-    scope: "all",
-    results,
-    total: 42,
-    selected: 0,
-    offset: 0,
-    preview: null,
-    message: null,
-    ...over,
+  return { query: "her", mode: "filter", scope: "workspace", tree: false, rows, selected: 0, offset: 0, preview: null, message: null, ...over };
+}
+
+/** The tree fixture of the README mock: workspace alex with two tabs, sessions, one Claude conversation. */
+function mockItems(): Item[] {
+  const snap: SessionSnapshot = {
+    workspaces: [{ workspace_id: "w1", label: "alex", active_tab_id: "w1:t1" }],
+    tabs: [
+      { tab_id: "w1:t1", workspace_id: "w1", label: "1" },
+      { tab_id: "w1:t2", workspace_id: "w1", label: "2" },
+    ],
+    panes: [
+      { pane_id: "w1:p1", workspace_id: "w1", tab_id: "w1:t1", cwd: "C:\\Users\\alex", title: "pwsh" },
+      { pane_id: "w1:p2", workspace_id: "w1", tab_id: "w1:t1", cwd: "C:\\Users\\alex\\src", title: "vim" },
+      { pane_id: "w1:p4", workspace_id: "w1", tab_id: "w1:t2", cwd: "C:\\Users\\alex", title: "claude" },
+    ],
+    agents: [{ pane_id: "w1:p4", workspace_id: "w1", tab_id: "w1:t2", agent: "claude", agent_status: "working" }],
+    layouts: [{ workspace_id: "w1", tab_id: "w1:t1", focused_pane_id: "w1:p1" }],
   };
+  const claude: Item = {
+    kind: "claude",
+    id: "c1",
+    label: "fix the footer row",
+    detail: "invented-app · 2h · main · E:\\code\\invented-app",
+    target: { session_id: "c1", cwd: "E:\\code\\invented-app", file: "x.jsonl" },
+  };
+  const sessions = sessionItems(
+    { sessions: [{ name: "default", running: true, socket_path: "S" }, { name: "another", running: false, socket_path: "T" }] },
+    "S",
+  );
+  return [...snapshotItems(snap), ...sessions, claude];
 }
 
 const PREVIEW = { title: "editor preview", lines: ["line one", "\tindented\x1b[31m red\x1b[0m", "x".repeat(300)] };
 const SIZES: Array<[number, number]> = [
-  [1, 1], [2, 1], [1, 5], [10, 3], [10, 1], [20, 2], [40, 10], [79, 24], [80, 24], [81, 5], [120, 40], [200, 50],
+  [1, 1], [2, 1], [1, 5], [10, 3], [10, 1], [20, 2], [40, 10], [73, 12], [73, 24], [79, 24], [80, 24], [81, 5], [100, 30], [120, 40], [200, 50],
 ];
 
 function hasEscape(lines: string[]): boolean {
   return lines.some((l) => l.includes("\x1b"));
 }
 
+test("render: the mock layout, plain", () => {
+  let s = initState({ items: mockItems() });
+  s = step(s, { type: "char", text: "jj" }, { cols: 66, rows: 15 }).state;
+  const lines = render(toView(s), { cols: 66, rows: 15 }, { color: false });
+  assert.deepEqual(lines, [
+    "/ to filter                                               [normal]",
+    " [0 all] s w t p a d c",
+    " alex                                       2 tabs · C:\\Users\\alex",
+    "   1                                                           tab",
+    "▌    pwsh",
+    "     vim                                         C:\\Users\\alex\\src",
+    "   2                                                           tab",
+    "     claude  claude working",
+    " Sessions",
+    "   default                                                 current",
+    "   another                                                 stopped",
+    " Claude",
+    "   fix the footer row                     invented-app · 2h · main",
+    "",
+    "3/9  j/k move  / filter  enter open  q quit",
+  ]);
+});
+
+test("render: filter mode prompt, cursor and query highlights in the tree", () => {
+  let s = initState({ items: mockItems(), mode: "filter" });
+  s = step(s, { type: "char", text: "vim" }, { cols: 66, rows: 10 }).state;
+  const v = toView(s);
+  const lines = render(v, { cols: 66, rows: 10 }, { color: false });
+  assert.ok(lines[0]!.startsWith("> vim"));
+  assert.ok(lines[0]!.endsWith("[filter]"));
+  assert.equal(promptCursor(v, { cols: 66, rows: 10 }), 5);
+  assert.ok(lines.includes("▌    [vim]                                       C:\\Users\\alex\\src"), lines.join("\n"));
+  assert.ok(lines[lines.length - 1]!.startsWith("3/3  ↑↓ move  esc normal"), lines[lines.length - 1]);
+});
+
+test("render: normal mode shows the query dimmed or a hint, and hides the cursor", () => {
+  const hint = state({ mode: "normal", query: "" });
+  assert.ok(render(hint, { cols: 60, rows: 10 }, { color: false })[0]!.startsWith("/ to filter"));
+  assert.equal(promptCursor(hint, { cols: 60, rows: 10 }), null);
+  const q = state({ mode: "normal", query: "abc" });
+  const plain = render(q, { cols: 60, rows: 10 }, { color: false })[0]!;
+  assert.ok(plain.startsWith("abc") && plain.endsWith("[normal]"));
+  const colored = render(q, { cols: 60, rows: 10 }, { color: true })[0]!;
+  assert.ok(colored.includes("\x1b[0;2mabc"), JSON.stringify(colored));
+});
+
+test("render: scope bar full when it fits, keys only otherwise, active scope marked", () => {
+  const full = render(state({ scope: "workspace" }), { cols: 100, rows: 6 }, { color: false })[1];
+  assert.equal(full, " 0 all  s sessions  [w workspaces]  t tabs  p panes  a agents  d projects  c claude");
+  const short = render(state({ scope: "workspace" }), { cols: 60, rows: 6 }, { color: false })[1];
+  assert.equal(short, " 0 s [w workspaces] t p a d c");
+  const tiny = render(state({ scope: "claude" }), { cols: 20, rows: 6 }, { color: false })[1];
+  assert.equal(tiny, " 0 s w t p a d [c]");
+  const colored = render(state({ scope: "tab" }), { cols: 100, rows: 6 }, { color: true })[1]!;
+  assert.ok(colored.includes("\x1b[0;7;1mt tabs"), JSON.stringify(colored));
+  assert.ok(!colored.replace(/\x1b\[[0-9;]*m/g, "").includes("["), "no brackets in colour mode");
+});
+
+test("render: flat rows keep the kind tag, matches and the selected marker", () => {
+  const lines = render(state({ selected: 2 }), { cols: 60, rows: 10 }, { color: false });
+  assert.ok(lines[2]!.startsWith(" wks [her]dr-plugin-fzf"), lines[2]);
+  assert.ok(lines[2]!.endsWith("E:\\repos\\herdr-plugin-fzf"), "detail right-aligned");
+  assert.ok(lines[3]!.startsWith(" tab editor"));
+  assert.ok(lines[4]!.startsWith("▌agt [c]laude"), lines[4]);
+  assert.ok(lines[5]!.startsWith(" dir dotfiles"));
+  assert.ok(lines[6]!.startsWith(" ses default"));
+  assert.ok(lines[7]!.startsWith(" pan pane 3"));
+  assert.equal(lines.filter((l) => l.startsWith("▌")).length, 1);
+});
+
+test("render: highlights land on the right characters in a nested row and a right-aligned detail", () => {
+  const nested = vrow("pane", "server", "E:\\api\\src", { depth: 2, badge: "claude idle" });
+  // rowKey: "server  claude idle  E:\api\src"; "ser" in the label, "idle" in the badge, "src" in the detail
+  nested.positions = [0, 1, 2, 15, 16, 17, 18, 28, 29, 30];
+  const v = state({ tree: true, rows: [vrow("workspace", "api", "", { selectable: true }), nested], selected: 0 });
+  const line = render(v, { cols: 60, rows: 6 }, { color: false })[3]!;
+  assert.ok(line.startsWith("     [ser]ver  claude [idle]"), JSON.stringify(line));
+  assert.ok(line.endsWith("E:\\api\\[src]"), JSON.stringify(line));
+  assert.equal(visibleWidth(line), 60);
+  const colored = render(v, { cols: 60, rows: 6 }, { color: true })[3]!;
+  assert.ok(colored.includes("\x1b[0;1;32mser"), JSON.stringify(colored));
+  assert.ok(colored.includes("\x1b[0;1;32msrc"), JSON.stringify(colored));
+});
+
+test("render: when the detail does not fit it follows the label and is cut with …", () => {
+  const v = state({ rows: [vrow("workspace", "w".repeat(30), "d".repeat(50))], tree: true });
+  const line = render(v, { cols: 40, rows: 5 }, { color: false })[2]!;
+  assert.equal(visibleWidth(line), 40);
+  assert.ok(line.startsWith("▌" + "w".repeat(30) + "  ddd"));
+  assert.ok(line.endsWith("…"));
+});
+
+test("render: section headers have no marker and are never shown selected", () => {
+  const v = state({ tree: true, rows: [vrow(null, "Sessions"), vrow("session", "default", "current", { depth: 1 })], selected: 0 });
+  const lines = render(v, { cols: 40, rows: 6 }, { color: false });
+  assert.equal(lines[2], " Sessions");
+  assert.ok(lines[3]!.startsWith("   default"));
+  assert.ok(lines[lines.length - 1]!.startsWith("0/1"));
+});
+
+test("render: dimmed ancestor rows", () => {
+  const v = state({ tree: true, rows: [vrow("workspace", "api", "", { dim: true }), vrow("pane", "tail", "", { depth: 1, positions: [0] })], selected: 1 });
+  const colored = render(v, { cols: 40, rows: 6 }, { color: true });
+  assert.ok(colored[2]!.includes("\x1b[0;2mapi"), JSON.stringify(colored[2]));
+});
+
+test("render: item text is sanitised", () => {
+  const s = state({ rows: [vrow("pane", "a\x1b[31mb\x07c\td")] });
+  const lines = render(s, { cols: 40, rows: 5 }, { color: false });
+  assert.ok(lines[2]!.startsWith("▌pan abc     d"), JSON.stringify(lines[2]));
+});
+
+test("render: preview at the right at 100x30", () => {
+  const lines = render(state({ preview: PREVIEW }), { cols: 100, rows: 30 }, { color: false });
+  assert.equal(lines.length, 30);
+  assert.equal(lines[2]!.indexOf("│"), 49);
+  assert.ok(lines[2]!.includes("│editor preview"), lines[2]);
+  assert.ok(lines[3]!.includes("│line one"));
+  assert.ok(lines[4]!.includes("│        indented red"), lines[4]);
+  assert.ok(lines[5]!.endsWith("…"));
+  assert.ok(!lines.some((l) => l.includes("─")));
+});
+
+test("render: preview under the list at 73x24", () => {
+  const lines = render(state({ preview: PREVIEW }), { cols: 73, rows: 24 }, { color: false });
+  assert.equal(lines.length, 24);
+  assert.ok(!lines.some((l) => l.includes("│")));
+  const sep = lines.findIndex((l) => l.startsWith("─ editor preview ─"));
+  assert.equal(sep, 15, "2 header rows + 13 list rows");
+  assert.equal(visibleWidth(lines[sep]!), 73);
+  assert.equal(lines[sep + 1], "line one");
+  assert.equal(lines[sep + 2], "        indented red");
+  assert.ok(lines[sep + 3]!.endsWith("…"));
+  assert.ok(lines[23]!.startsWith("1/6"));
+});
+
+test("render: no preview at 73x12", () => {
+  const lines = render(state({ preview: PREVIEW }), { cols: 73, rows: 12 }, { color: false });
+  assert.ok(lines.every((l) => !l.includes("│") && !l.includes("─") && !l.includes("editor preview")));
+});
+
 test("render: row count and width hold across sizes and states", () => {
+  const tree = toView(initState({ items: mockItems() }));
   const variants: ViewState[] = [
     state(),
     state({ preview: PREVIEW }),
-    state({ results: [], preview: PREVIEW }),
-    state({ results: [] }),
+    state({ rows: [], preview: PREVIEW }),
+    state({ rows: [] }),
     state({ selected: 99, offset: 50 }),
-    state({ selected: -3 }),
+    state({ selected: -3, mode: "normal", query: "" }),
     state({ message: "herdr failed: something long happened here", query: "q".repeat(500) }),
+    tree,
+    { ...tree, preview: PREVIEW, mode: "filter" },
   ];
   for (const [cols, rows] of SIZES) {
     for (const v of variants) {
@@ -310,15 +489,7 @@ test("render: row count and width hold across sizes and states", () => {
 test("render: zero size does not throw", () => {
   assert.deepEqual(render(state(), { cols: 0, rows: 0 }, { color: false }), []);
   assert.deepEqual(render(state(), { cols: 0, rows: 2 }, { color: false }), ["", ""]);
-});
-
-test("render: prompt row shows query and scope tag", () => {
-  const lines = render(state({ scope: "workspace" }), { cols: 60, rows: 10 }, { color: false });
-  assert.ok(lines[0]!.startsWith("> her"));
-  assert.ok(lines[0]!.endsWith("[workspace]"));
-  const all = render(state(), { cols: 60, rows: 10 }, { color: false });
-  assert.ok(all[0]!.endsWith("[all]"));
-  assert.equal(promptCursor(state(), { cols: 60, rows: 10 }), 5);
+  assert.equal(render(state(), { cols: 1, rows: 1 }, { color: false }).length, 1);
 });
 
 test("render: long query shows its tail and keeps the cursor in range", () => {
@@ -326,76 +497,34 @@ test("render: long query shows its tail and keeps the cursor in range", () => {
   const lines = render(s, { cols: 20, rows: 5 }, { color: false });
   assert.ok(lines[0]!.startsWith("> …"));
   assert.ok(lines[0]!.includes("xyz"));
-  assert.ok(promptCursor(s, { cols: 20, rows: 5 }) < 20);
+  const c = promptCursor(s, { cols: 20, rows: 5 });
+  assert.ok(c !== null && c < 20);
 });
 
-test("render: result rows carry kind tags, matches and the selected marker", () => {
-  const lines = render(state({ selected: 2 }), { cols: 60, rows: 10 }, { color: false });
-  assert.ok(lines[1]!.startsWith(" wks [her]dr-plugin-fzf  E:\\repos"), lines[1]);
-  assert.ok(lines[2]!.startsWith(" tab editor"));
-  assert.ok(lines[3]!.startsWith("▌agt [c]laude  working"), lines[3]);
-  assert.ok(lines[4]!.startsWith(" dir dotfiles"));
-  assert.ok(lines[5]!.startsWith(" ses default"));
-  assert.ok(lines[6]!.startsWith(" pan pane 3"));
-  assert.equal(lines.filter((l) => l.startsWith("▌")).length, 1);
+test("render: selection scrolls into view and out-of-range selection is clamped", () => {
+  const lines = render(state({ selected: 5, offset: 0 }), { cols: 60, rows: 5 }, { color: false });
+  assert.ok(lines[2]!.startsWith(" ses default"), lines[2]);
+  assert.ok(lines[3]!.startsWith("▌pan pane 3"), lines[3]);
+  const clamped = render(state({ selected: 99 }), { cols: 60, rows: 10 }, { color: false });
+  assert.ok(clamped[7]!.startsWith("▌pan"));
 });
 
-test("render: selection scrolls into view", () => {
-  const lines = render(state({ selected: 5, offset: 0 }), { cols: 60, rows: 4 }, { color: false });
-  // 2 result rows: offset becomes 4
-  assert.ok(lines[1]!.startsWith(" ses default"));
-  assert.ok(lines[2]!.startsWith("▌pan pane 3"));
-});
-
-test("render: out-of-range selection is clamped", () => {
-  const lines = render(state({ selected: 99 }), { cols: 60, rows: 10 }, { color: false });
-  assert.ok(lines[6]!.startsWith("▌pan"));
-});
-
-test("render: long labels are truncated with …", () => {
-  const s = state({ results: [{ item: item("workspace", "w".repeat(200), "d".repeat(50)), positions: [] }] });
-  const lines = render(s, { cols: 40, rows: 5 }, { color: false });
-  assert.equal(visibleWidth(lines[1]!), 40);
-  assert.ok(lines[1]!.endsWith("…"));
-});
-
-test("render: item text is sanitised", () => {
-  const s = state({ results: [{ item: item("pane", "a\x1b[31mb\x07c\td", ""), positions: [] }] });
-  const lines = render(s, { cols: 40, rows: 5 }, { color: false });
-  assert.ok(lines[1]!.startsWith("▌pan abc     d"), JSON.stringify(lines[1]));
-});
-
-test("render: preview shown at 80 columns, hidden at 79", () => {
-  const s = state({ preview: PREVIEW });
-  const wide = render(s, { cols: 80, rows: 24 }, { color: false });
-  assert.ok(wide[1]!.includes("│editor preview"), wide[1]);
-  assert.ok(wide[2]!.includes("│line one"));
-  assert.ok(wide[3]!.includes("│        indented red"), wide[3]);
-  assert.ok(wide[4]!.endsWith("…"));
-  assert.equal(wide[1]!.indexOf("│"), 39);
-  const narrow = render(s, { cols: 79, rows: 24 }, { color: false });
-  assert.ok(narrow.every((l) => !l.includes("│") && !l.includes("editor preview")));
-});
-
-test("render: empty results show no matches", () => {
-  const lines = render(state({ results: [] }), { cols: 60, rows: 12 }, { color: false });
+test("render: empty rows show no matches", () => {
+  const lines = render(state({ rows: [] }), { cols: 60, rows: 12 }, { color: false });
   const row = lines.findIndex((l) => l.includes("no matches"));
-  assert.ok(row >= 1 && row <= 10);
-  assert.ok(lines[row]!.startsWith(" "));
-  assert.ok(lines[11]!.startsWith("0/42"));
+  assert.ok(row >= 2 && row <= 10);
+  assert.ok(lines[11]!.startsWith("0/0"));
 });
 
-test("render: footer shows counts, message and drops hints first", () => {
-  const wide = render(state(), { cols: 100, rows: 10 }, { color: false });
-  assert.ok(wide[9]!.startsWith("6/42"));
-  assert.ok(wide[9]!.includes("enter open"));
-  const msg = render(state({ message: "no herdr server" }), { cols: 100, rows: 10 }, { color: false });
-  assert.ok(msg[9]!.startsWith("6/42  no herdr server"));
-  const tight = render(state({ message: "no herdr server" }), { cols: 22, rows: 10 }, { color: false });
-  assert.ok(tight[9]!.startsWith("6/42  no herdr server"));
-  assert.ok(!tight[9]!.includes("enter"));
+test("render: footer shows position/count, message, and drops hints from the right", () => {
+  const wide = render(state({ selected: 1 }), { cols: 100, rows: 10 }, { color: false });
+  assert.equal(wide[9], "2/6  ↑↓ move  esc normal  enter open  tab scope");
+  const normal = render(state({ mode: "normal" }), { cols: 100, rows: 10 }, { color: false });
+  assert.equal(normal[9], "1/6  j/k move  / filter  enter open  q quit");
+  const msg = render(state({ message: "no herdr server", mode: "normal" }), { cols: 50, rows: 10 }, { color: false });
+  assert.equal(msg[9], "1/6  no herdr server  j/k move  / filter");
   const tiny = render(state({ message: "no herdr server" }), { cols: 8, rows: 3 }, { color: false });
-  assert.equal(tiny[2], "6/42  n…");
+  assert.equal(tiny[2], "1/6  no…");
 });
 
 test("render: colour output still fits and uses escapes", () => {
@@ -409,7 +538,7 @@ test("render: colour output still fits and uses escapes", () => {
   }
   const lines = render(s, { cols: 80, rows: 24 }, { color: true });
   assert.ok(hasEscape(lines));
-  assert.ok(lines[2]!.includes("\x1b[0;7m"), "selected row in reverse video");
+  assert.ok(lines[3]!.includes("\x1b[0;7m"), "selected row in reverse video");
 });
 
 // --- frameSequence -----------------------------------------------------------
@@ -426,4 +555,11 @@ test("frameSequence: a shorter frame clears the rows below it", () => {
   const out = frameSequence(["> q", "footer"], { cols: 20, rows: 5 }, 2);
   assert.ok(out.includes("\x1b[3;1H\x1b[J"));
   assert.ok(out.endsWith("\x1b[1;3H\x1b[?25h\x1b[?2026l"), "cursor at the end of the prompt");
+});
+
+test("frameSequence: a null cursor column keeps the cursor hidden", () => {
+  const out = frameSequence(["/ to filter", "footer"], { cols: 20, rows: 2 }, null);
+  assert.ok(out.startsWith("\x1b[?2026h\x1b[?25l"));
+  assert.ok(!out.includes("\x1b[?25h"));
+  assert.ok(out.endsWith("\x1b[?2026l"));
 });

@@ -18,7 +18,7 @@ import {
   toView,
   warningMessage,
 } from "./state.js";
-import { listRows, promptCursor, render, Terminal } from "./tui.js";
+import { layout, promptCursor, render, Terminal } from "./tui.js";
 import type { Item } from "./types.js";
 
 /** Synchronous write: the process exits right after, and pipe writes may be async. */
@@ -47,7 +47,7 @@ function main(): Promise<number> {
   const herdr = new Herdr();
   const term = new Terminal();
 
-  let state = initState({ scope: parseScope(env.HERDR_FZF_SCOPE) ?? "all", message: "loading…" });
+  let state = initState({ scope: parseScope(env.HERDR_FZF_SCOPE) ?? "all", mode: config.startMode, message: "loading…" });
   let done = false;
   let inRefresh = false;
   let resolveExit: (code: number) => void = () => undefined;
@@ -62,7 +62,7 @@ function main(): Promise<number> {
     term.draw(render(view, size), promptCursor(view, size));
   };
 
-  const previewRows = (): number => listRows(term.size()) - 1; // first preview row is the title
+  const previewRows = (): number => layout(term.size(), true).previewLines; // below the title row or separator line
 
   const showPreview = (item: Item | undefined, lines: string[] | null): void => {
     state = setPreview(state, item === undefined ? null : { title: item.label, lines: fitPreview(item, lines ?? [], previewRows()) });
