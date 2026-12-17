@@ -11,6 +11,7 @@
 - `tsconfig.json` — compiler settings (strict, NodeNext, src -> dist)
 - `.gitignore` — ignores node_modules, dist, logs
 - `README.md` — end-user docs: install, setup, keys, scopes, config, platform status
+- `.github/FUNDING.yml` — GitHub Sponsor button (Buy Me a Coffee)
 - `LICENSE` — MIT license
 - `src/` — TypeScript sources, compiled to `dist/`
 - `src/open.ts` — open/open-projects action: opens the picker popup and picks its size from `api snapshot` (`popupSize`); ui_busy exits 0
