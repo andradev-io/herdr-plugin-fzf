@@ -1,0 +1,31 @@
+{
+  "_note": "HERDR_* env of a probe action command (herdr 0.9.5-preview, Windows); HERDR_PLUGIN_CONTEXT_JSON parsed into _context",
+  "env": {
+    "HERDR_BIN_PATH": "C:\\Users\\USER\\.herdr\\packages\\standalone\\releases\\0.9.5-preview.2026-12-05-47171967debc-x86_64-pc-windows-msvc\\herdr.exe",
+    "HERDR_ENV": "1",
+    "HERDR_PANE_ID": "w2:p2",
+    "HERDR_PLUGIN_ACTION_ID": "dump",
+    "HERDR_PLUGIN_CONFIG_DIR": "C:\\Users\\USER\\AppData\\Roaming\\herdr\\plugins\\config\\andradev-io.herdr-fzf-probe",
+    "HERDR_PLUGIN_CONTEXT_JSON": "{\"workspace_id\":\"w2\",\"workspace_label\":\"beta proj\",\"workspace_cwd\":\"C:\\\\Users\\\\USER\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\s\\\\589871314931\\\\scratchpad\\\\proj-beta\",\"tab_id\":\"w2:t2\",\"tab_label\":\"logs\",\"focused_pane_id\":\"w2:p2\",\"focused_pane_cwd\":\"C:\\\\Users\\\\USER\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\s\\\\589871314931\\\\scratchpad\\\\proj-beta\",\"focused_pane_agent\":\"claude\",\"focused_pane_status\":\"idle\",\"invocation_source\":\"cli\",\"correlation_id\":\"cli:plugin\"}",
+    "HERDR_PLUGIN_ID": "andradev-io.herdr-fzf-probe",
+    "HERDR_PLUGIN_ROOT": "C:\\Users\\USER\\AppData\\Local\\Temp\\claude\\s\\589871314931\\scratchpad\\probe-plugin",
+    "HERDR_PLUGIN_STATE_DIR": "C:\\Users\\USER\\AppData\\Local\\herdr\\plugins\\andradev-io.herdr-fzf-probe",
+    "HERDR_SESSION": "fzf-test",
+    "HERDR_SOCKET_PATH": "C:\\Users\\USER\\AppData\\Roaming\\herdr\\sessions\\fzf-test\\herdr.sock",
+    "HERDR_TAB_ID": "w2:t2",
+    "HERDR_WORKSPACE_ID": "w2"
+  },
+  "_context": {
+    "workspace_id": "w2",
+    "workspace_label": "beta proj",
+    "workspace_cwd": "C:\\Users\\USER\\AppData\\Local\\Temp\\claude\\s\\589871314931\\scratchpad\\proj-beta",
+    "tab_id": "w2:t2",
+    "tab_label": "logs",
+    "focused_pane_id": "w2:p2",
+    "focused_pane_cwd": "C:\\Users\\USER\\AppData\\Local\\Temp\\claude\\s\\589871314931\\scratchpad\\proj-beta",
+    "focused_pane_agent": "claude",
+    "focused_pane_status": "idle",
+    "invocation_source": "cli",
+    "correlation_id": "cli:plugin"
+  }
+}

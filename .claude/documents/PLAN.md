@@ -57,12 +57,14 @@ TypeScript on Node, compiled with `tsc` to `dist/`, zero runtime dependencies. S
 | project | focus the workspace whose cwd matches, else `workspace create --cwd <dir> --label <name> --focus` |
 | session | see open point below |
 
-### Open points to settle during implementation (need a running server)
+### Open points, settled by the live spike (details and evidence in `API-NOTES.md`)
 
-1. Session switching. Sessions are separate servers; a client attaches with `herdr session attach <name>`. I have not found an API that moves an attached client to another session. First step of implementation is to read `herdr api schema --json` for one. If none exists, session items list the other sessions' workspaces (via `herdr --session <name> workspace list`) and Enter shows the attach command in a toast instead of switching. I will report which of the two shipped.
-2. Popup on Windows. The docs example restricts its popup pane to linux/macos. If popup does not launch on Windows, the manifest falls back to `placement = "overlay"` (works on this CLI).
-3. Exact pane focus command for an arbitrary pane id (`pane focus` takes a direction). Confirm from the schema; fallback is `tab focus` plus `agent focus`.
-4. Exact JSON shapes of the list commands, captured from a live named test session.
+1. Session switching: not possible. No CLI or socket method moves an attached client to another session. Session items list running sessions' contents through `herdr --session <name> api snapshot`; Enter on another session's item shows the `herdr session attach <name>` command as a notification. Stopped sessions are listed but not queried.
+2. Popup on Windows: works. Keep `placement = "popup"`; no overlay fallback needed.
+3. Pane focus: raw socket only (`pane.focus` with `pane_id`; Windows pipe is `\\.\pipe\` + `HERDR_SOCKET_PATH`). Workspace, tab and agent focus use the CLI.
+4. Data loading: one `herdr api snapshot` plus `herdr session list --json`, in parallel, about 40 ms.
+5. Workspace JSON has no cwd. A project folder matches an open workspace when one of that workspace's panes has that cwd (trailing separators dropped, case-insensitive on Windows).
+6. Popup panes get no `HERDR_PANE_ID` / `HERDR_TAB_ID` / `HERDR_WORKSPACE_ID`; use `HERDR_PLUGIN_CONTEXT_JSON`. Start scope goes from `open` to `picker` through `plugin pane open --env`.
 
 ## Verification
 

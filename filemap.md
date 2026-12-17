@@ -14,6 +14,14 @@
 - `src/` — TypeScript sources, compiled to `dist/`
 - `src/open.ts` — `open` / `open-projects` action entrypoint (stub)
 - `src/picker.ts` — picker pane entrypoint (stub)
-- `src/setup.ts` — build step / `setup` action, keybinding setup (stub, must exit 0)
-- `src/smoke.test.ts` — trivial node:test smoke test
+- `src/setup.ts` — build step / `setup` action: resolves config path, backs up, appends binding atomically, reloads config; always exits 0
+- `src/config-patch.ts` — pure `patchConfig(text)`: TOML scan for existing binding/key, appends `[[keys.command]]` block
+- `src/types.ts` — shared Item / Kind / Scope / SCOPES contract
+- `src/query.ts` — scope-prefix query parsing (`s `/`w `/`t `/`p `/`a `/`d `), scope cycling
+- `src/fuzzy.ts` — pure fuzzy scorer: `fuzzyMatch(query, text)` gives score and matched positions; `rank(query, items, key)` gives matches sorted by score
+- `src/tui.ts` — pure key parser + frame renderer, thin raw-mode `Terminal` (alt screen, restore on exit)
+- `src/*.test.ts` — node:test files next to their module; setup tests use temp dirs only
+- `fixtures/herdr/` — real Herdr CLI output recorded from a test session (JSON shapes, plugin env); read by tests
+- `.claude/documents/PLAN.md` — build plan
+- `.claude/documents/API-NOTES.md` — observed Herdr API facts: JSON shapes, focus commands, session limits, popup, env vars
 - `dist/` — build output (gitignored); manifest commands run from here

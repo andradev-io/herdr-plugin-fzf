@@ -1,0 +1,32 @@
+{
+  "sessions": [
+    {
+      "default": true,
+      "name": "default",
+      "running": false,
+      "session_dir": "C:\\Users\\USER\\AppData\\Roaming\\herdr",
+      "socket_path": "C:\\Users\\USER\\AppData\\Roaming\\herdr\\herdr.sock"
+    },
+    {
+      "default": false,
+      "name": "another",
+      "running": false,
+      "session_dir": "C:\\Users\\USER\\AppData\\Roaming\\herdr\\sessions\\another",
+      "socket_path": "C:\\Users\\USER\\AppData\\Roaming\\herdr\\sessions\\another\\herdr.sock"
+    },
+    {
+      "default": false,
+      "name": "fzf-test",
+      "running": true,
+      "session_dir": "C:\\Users\\USER\\AppData\\Roaming\\herdr\\sessions\\fzf-test",
+      "socket_path": "C:\\Users\\USER\\AppData\\Roaming\\herdr\\sessions\\fzf-test\\herdr.sock"
+    },
+    {
+      "default": false,
+      "name": "repos",
+      "running": false,
+      "session_dir": "C:\\Users\\USER\\AppData\\Roaming\\herdr\\sessions\\repos",
+      "socket_path": "C:\\Users\\USER\\AppData\\Roaming\\herdr\\sessions\\repos\\herdr.sock"
+    }
+  ]
+}

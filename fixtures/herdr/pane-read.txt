@@ -1,0 +1,8 @@
+   USER@windows-11  pwsh  CPU: 81% | MEM: 27/34GB 
+ echo hello-from-fzf-test
+hello-from-fzf-test
+
+   USER@windows-11  pwsh  CPU: 81% | MEM: 27/34GB 
+ 12ms                                    main≢  ?3 
+╭─  16:50 | E:       herdr-plugin-fzf
+╰─ 

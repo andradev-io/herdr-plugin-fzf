@@ -1,0 +1,257 @@
+{
+  "id": "cli:api:snapshot",
+  "result": {
+    "snapshot": {
+      "agents": [
+        {
+          "agent": "claude",
+          "agent_status": "idle",
+          "cwd": "C:\\Users\\USER\\AppData\\Local\\Temp\\claude\\s\\589871314931\\scratchpad\\proj-beta",
+          "focused": false,
+          "name": "reviewer",
+          "pane_id": "w2:p2",
+          "revision": 1,
+          "state_change_seq": 1,
+          "tab_id": "w2:t2",
+          "terminal_id": "term_662d9b56973853",
+          "terminal_title": "proj-beta",
+          "terminal_title_stripped": "proj-beta",
+          "workspace_id": "w2"
+        }
+      ],
+      "focused_pane_id": "w1:p1",
+      "focused_tab_id": "w1:t1",
+      "focused_workspace_id": "w1",
+      "layouts": [
+        {
+          "area": {
+            "height": 40,
+            "width": 120,
+            "x": 0,
+            "y": 0
+          },
+          "focused_pane_id": "w1:p1",
+          "panes": [
+            {
+              "focused": true,
+              "pane_id": "w1:p1",
+              "rect": {
+                "height": 40,
+                "width": 60,
+                "x": 0,
+                "y": 0
+              }
+            },
+            {
+              "focused": false,
+              "pane_id": "w1:p2",
+              "rect": {
+                "height": 40,
+                "width": 60,
+                "x": 60,
+                "y": 0
+              }
+            }
+          ],
+          "splits": [
+            {
+              "direction": "right",
+              "id": "split_0_root",
+              "ratio": 0.5,
+              "rect": {
+                "height": 40,
+                "width": 120,
+                "x": 0,
+                "y": 0
+              }
+            }
+          ],
+          "tab_id": "w1:t1",
+          "workspace_id": "w1",
+          "zoomed": false
+        },
+        {
+          "area": {
+            "height": 40,
+            "width": 120,
+            "x": 0,
+            "y": 0
+          },
+          "focused_pane_id": "w2:p1",
+          "panes": [
+            {
+              "focused": true,
+              "pane_id": "w2:p1",
+              "rect": {
+                "height": 40,
+                "width": 120,
+                "x": 0,
+                "y": 0
+              }
+            }
+          ],
+          "splits": [],
+          "tab_id": "w2:t1",
+          "workspace_id": "w2",
+          "zoomed": false
+        },
+        {
+          "area": {
+            "height": 40,
+            "width": 120,
+            "x": 0,
+            "y": 0
+          },
+          "focused_pane_id": "w2:p2",
+          "panes": [
+            {
+              "focused": true,
+              "pane_id": "w2:p2",
+              "rect": {
+                "height": 40,
+                "width": 120,
+                "x": 0,
+                "y": 0
+              }
+            }
+          ],
+          "splits": [],
+          "tab_id": "w2:t2",
+          "workspace_id": "w2",
+          "zoomed": false
+        }
+      ],
+      "panes": [
+        {
+          "agent_status": "unknown",
+          "cwd": "E:\\repos\\github\\andradev-io\\herdr-plugin-fzf",
+          "focused": true,
+          "pane_id": "w1:p1",
+          "revision": 1,
+          "scroll": {
+            "max_offset_from_bottom": 0,
+            "offset_from_bottom": 0,
+            "viewport_rows": 40
+          },
+          "tab_id": "w1:t1",
+          "terminal_id": "term_662d9b5281e4d1",
+          "terminal_title": "herdr-plugin-fzf",
+          "terminal_title_stripped": "herdr-plugin-fzf",
+          "workspace_id": "w1"
+        },
+        {
+          "agent_status": "unknown",
+          "cwd": "E:\\repos\\github\\andradev-io\\herdr-plugin-fzf",
+          "focused": false,
+          "pane_id": "w1:p2",
+          "revision": 1,
+          "scroll": {
+            "max_offset_from_bottom": 0,
+            "offset_from_bottom": 0,
+            "viewport_rows": 38
+          },
+          "tab_id": "w1:t1",
+          "terminal_id": "term_662d9b56c45f64",
+          "terminal_title": "herdr-plugin-fzf",
+          "terminal_title_stripped": "herdr-plugin-fzf",
+          "workspace_id": "w1"
+        },
+        {
+          "agent_status": "unknown",
+          "cwd": "C:\\Users\\USER\\AppData\\Local\\Temp\\claude\\s\\589871314931\\scratchpad\\proj-beta",
+          "focused": false,
+          "pane_id": "w2:p1",
+          "revision": 1,
+          "scroll": {
+            "max_offset_from_bottom": 0,
+            "offset_from_bottom": 0,
+            "viewport_rows": 40
+          },
+          "tab_id": "w2:t1",
+          "terminal_id": "term_662d9b52a28332",
+          "terminal_title": "proj-beta",
+          "terminal_title_stripped": "proj-beta",
+          "workspace_id": "w2"
+        },
+        {
+          "agent": "claude",
+          "agent_status": "idle",
+          "cwd": "C:\\Users\\USER\\AppData\\Local\\Temp\\claude\\s\\589871314931\\scratchpad\\proj-beta",
+          "focused": false,
+          "pane_id": "w2:p2",
+          "revision": 1,
+          "scroll": {
+            "max_offset_from_bottom": 0,
+            "offset_from_bottom": 0,
+            "viewport_rows": 40
+          },
+          "tab_id": "w2:t2",
+          "terminal_id": "term_662d9b56973853",
+          "terminal_title": "proj-beta",
+          "terminal_title_stripped": "proj-beta",
+          "workspace_id": "w2"
+        }
+      ],
+      "protocol": 22,
+      "tabs": [
+        {
+          "agent_status": "unknown",
+          "focused": true,
+          "label": "1",
+          "number": 1,
+          "pane_count": 2,
+          "tab_id": "w1:t1",
+          "workspace_id": "w1"
+        },
+        {
+          "agent_status": "unknown",
+          "focused": false,
+          "label": "1",
+          "number": 1,
+          "pane_count": 1,
+          "tab_id": "w2:t1",
+          "workspace_id": "w2"
+        },
+        {
+          "agent_status": "idle",
+          "focused": false,
+          "label": "logs",
+          "number": 2,
+          "pane_count": 1,
+          "tab_id": "w2:t2",
+          "workspace_id": "w2"
+        }
+      ],
+      "version": "0.9.5-preview.2026-12-05-47171967debc",
+      "workspaces": [
+        {
+          "active_tab_id": "w1:t1",
+          "agent_status": "unknown",
+          "focused": true,
+          "label": "fzf-alpha",
+          "number": 1,
+          "pane_count": 2,
+          "tab_count": 1,
+          "tokens": {
+            "allow_once": "● on"
+          },
+          "workspace_id": "w1"
+        },
+        {
+          "active_tab_id": "w2:t1",
+          "agent_status": "idle",
+          "focused": false,
+          "label": "beta proj",
+          "number": 2,
+          "pane_count": 2,
+          "tab_count": 2,
+          "tokens": {
+            "allow_once": "● on"
+          },
+          "workspace_id": "w2"
+        }
+      ]
+    },
+    "type": "session_snapshot"
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "id": "cli:agent:list",
+  "result": {
+    "agents": [
+      {
+        "agent": "claude",
+        "agent_status": "idle",
+        "cwd": "C:\\Users\\USER\\AppData\\Local\\Temp\\claude\\s\\589871314931\\scratchpad\\proj-beta",
+        "focused": false,
+        "name": "reviewer",
+        "pane_id": "w2:p2",
+        "revision": 1,
+        "state_change_seq": 1,
+        "tab_id": "w2:t2",
+        "terminal_id": "term_662d9b56973853",
+        "terminal_title": "proj-beta",
+        "terminal_title_stripped": "proj-beta",
+        "workspace_id": "w2"
+      }
+    ],
+    "type": "agent_list"
+  }
+}
