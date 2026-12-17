@@ -96,8 +96,10 @@ function ss3Key(final: string): NamedKey | undefined {
  * - A lone `\x1b` is escape; `\x1b` + a character that does not start a sequence is
  *   escape followed by that character (so alt+x gives escape, then `x`).
  * - CSI (`\x1b[`) and SS3 (`\x1bO`) sequences map to named keys; unknown ones are dropped.
- *   An incomplete sequence at the end of the chunk is dropped (sequences split across
- *   two chunks are lost, never leaked as text).
+ *   An escape immediately followed by a complete CSI/SS3 sequence (`\x1b\x1b[A`, alt+arrow
+ *   on some terminals) is that sequence's key, not escape.
+ *   An incomplete sequence at the end of the input is dropped, never leaked as text.
+ *   `KeyReader` keeps such a tail and completes it with the next chunk.
  * - Other control bytes are ignored.
  */
 export function parseKeys(input: string): KeyEvent[] {
@@ -159,9 +161,112 @@ function parseEscape(s: string, i: number, key: (k: NamedKey) => void): number {
     if (name) key(name);
     return j + 1;
   }
+  if (intro === "\x1b" && (s[i + 2] === "[" || s[i + 2] === "O")) {
+    // ESC + complete CSI/SS3 (alt+key on some terminals): the sequence's own key.
+    const j = sequenceEnd(s, i + 1);
+    const f = j < n ? s.charCodeAt(j) : -1;
+    if (f >= 0x40 && f <= 0x7e) return parseEscape(s, i + 1, key);
+  }
   // ESC + anything else (including another ESC): escape, then parse the rest normally.
   key("escape");
   return i + 1;
+}
+
+/** Index of the final byte of the CSI/SS3 sequence starting at `i` (an ESC), or `s.length` when it is missing. */
+function sequenceEnd(s: string, i: number): number {
+  const n = s.length;
+  let j = i + 2;
+  while (j < n && s.charCodeAt(j) >= 0x30 && s.charCodeAt(j) <= 0x3f) j++; // parameters
+  while (j < n && s.charCodeAt(j) >= 0x20 && s.charCodeAt(j) <= 0x2f) j++; // intermediates
+  return j;
+}
+
+/**
+ * Splits input into the part that can be parsed now and an incomplete escape sequence at
+ * its end (`\x1b`, `\x1b\x1b`, `\x1b[`, `\x1b[1;`, `\x1bO`, `\x1b\x1b[`, ...) that may be
+ * completed by the next chunk.
+ */
+export function splitPendingEscape(input: string): { complete: string; pending: string } {
+  const i = input.lastIndexOf("\x1b");
+  if (i < 0) return { complete: input, pending: "" };
+  const n = input.length;
+  if (i + 1 < n) {
+    const intro = input[i + 1];
+    if (intro !== "[" && intro !== "O") return { complete: input, pending: "" };
+    if (sequenceEnd(input, i) < n) return { complete: input, pending: "" }; // has its final byte
+  }
+  const start = i > 0 && input[i - 1] === "\x1b" ? i - 1 : i;
+  return { complete: input.slice(0, start), pending: input.slice(start) };
+}
+
+/** Timer functions used by KeyReader; injectable for tests. */
+export interface KeyTimers {
+  setTimeout(fn: () => void, ms: number): unknown;
+  clearTimeout(handle: unknown): void;
+}
+
+const DEFAULT_TIMERS: KeyTimers = {
+  setTimeout: (fn, ms) => setTimeout(fn, ms),
+  clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+};
+
+/** How long an incomplete escape sequence waits for the rest before it is flushed (a lone ESC = escape). */
+export const ESCAPE_TIMEOUT_MS = 30;
+
+/**
+ * Stateful wrapper around `parseKeys` for a stream of stdin chunks: an escape sequence split
+ * across chunks is buffered and completed by the next chunk; when nothing arrives within
+ * `timeoutMs`, the buffered tail is parsed alone (a lone `\x1b` becomes the escape key).
+ */
+export class KeyReader {
+  private pending = "";
+  private timer: unknown = undefined;
+  private disposed = false;
+  private readonly onKeys: (keys: KeyEvent[]) => void;
+  private readonly timeoutMs: number;
+  private readonly timers: KeyTimers;
+
+  constructor(onKeys: (keys: KeyEvent[]) => void, opts: { timeoutMs?: number; timers?: KeyTimers } = {}) {
+    this.onKeys = onKeys;
+    this.timeoutMs = opts.timeoutMs ?? ESCAPE_TIMEOUT_MS;
+    this.timers = opts.timers ?? DEFAULT_TIMERS;
+  }
+
+  push(chunk: string): void {
+    if (this.disposed) return;
+    this.cancelTimer();
+    const { complete, pending } = splitPendingEscape(this.pending + chunk);
+    this.pending = pending;
+    this.emit(complete);
+    if (this.pending) this.timer = this.timers.setTimeout(() => this.flush(), this.timeoutMs);
+  }
+
+  /** Parses whatever is buffered now. */
+  flush(): void {
+    this.cancelTimer();
+    const rest = this.pending;
+    this.pending = "";
+    if (!this.disposed) this.emit(rest);
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.cancelTimer();
+    this.pending = "";
+  }
+
+  private emit(text: string): void {
+    if (!text) return;
+    const keys = parseKeys(text);
+    if (keys.length > 0) this.onKeys(keys);
+  }
+
+  private cancelTimer(): void {
+    if (this.timer !== undefined) {
+      this.timers.clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -549,12 +654,15 @@ export class Terminal {
   }
 
   onKeys(handler: (keys: KeyEvent[]) => void): void {
+    const reader = new KeyReader(handler);
     const listener = (chunk: string | Buffer): void => {
-      const keys = parseKeys(typeof chunk === "string" ? chunk : chunk.toString("utf8"));
-      if (keys.length > 0) handler(keys);
+      reader.push(typeof chunk === "string" ? chunk : chunk.toString("utf8"));
     };
     this.input.on("data", listener);
-    this.listeners.push(() => this.input.off("data", listener));
+    this.listeners.push(() => {
+      this.input.off("data", listener);
+      reader.dispose();
+    });
   }
 
   onResize(handler: (size: Size) => void): void {

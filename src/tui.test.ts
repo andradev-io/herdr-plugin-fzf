@@ -2,12 +2,16 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   clampOffset,
+  ESCAPE_TIMEOUT_MS,
+  KeyReader,
   listRows,
   parseKeys,
   promptCursor,
   render,
+  splitPendingEscape,
   visibleWidth,
   type KeyEvent,
+  type KeyTimers,
   type ViewState,
 } from "./tui.js";
 import type { Item, Kind } from "./types.js";
@@ -61,8 +65,125 @@ test("parseKeys: lone escape and escape + char", () => {
   assert.deepEqual(parseKeys("\x1b"), [k("escape")]);
   assert.deepEqual(parseKeys("\x1bx"), [k("escape"), ch("x")]);
   assert.deepEqual(parseKeys("\x1b\x1b"), [k("escape"), k("escape")]);
-  assert.deepEqual(parseKeys("\x1b\x1b[A"), [k("escape"), k("up")]);
   assert.deepEqual(parseKeys("\x1b\r"), [k("escape"), k("enter")]);
+});
+
+test("parseKeys: escape + complete CSI/SS3 is the sequence's key (alt+arrow)", () => {
+  assert.deepEqual(parseKeys("\x1b\x1b[A"), [k("up")]);
+  assert.deepEqual(parseKeys("\x1b\x1bOB"), [k("down")]);
+  assert.deepEqual(parseKeys("\x1b\x1b[5~"), [k("pageup")]);
+  assert.deepEqual(parseKeys("a\x1b\x1b[1;3Cb"), [ch("a"), k("right"), ch("b")]);
+  assert.deepEqual(parseKeys("\x1b\x1b\x1b[A"), [k("escape"), k("up")]);
+  // incomplete after the double escape: escape, the rest dropped as before
+  assert.deepEqual(parseKeys("\x1b\x1b["), [k("escape")]);
+});
+
+// --- splitPendingEscape / KeyReader -------------------------------------------
+
+test("splitPendingEscape: keeps only an incomplete trailing sequence", () => {
+  assert.deepEqual(splitPendingEscape("abc"), { complete: "abc", pending: "" });
+  assert.deepEqual(splitPendingEscape("\x1b[A"), { complete: "\x1b[A", pending: "" });
+  assert.deepEqual(splitPendingEscape("\x1bx"), { complete: "\x1bx", pending: "" });
+  assert.deepEqual(splitPendingEscape("a\x1b"), { complete: "a", pending: "\x1b" });
+  assert.deepEqual(splitPendingEscape("a\x1b["), { complete: "a", pending: "\x1b[" });
+  assert.deepEqual(splitPendingEscape("\x1b[5"), { complete: "", pending: "\x1b[5" });
+  assert.deepEqual(splitPendingEscape("\x1bO"), { complete: "", pending: "\x1bO" });
+  assert.deepEqual(splitPendingEscape("\x1b\x1b"), { complete: "", pending: "\x1b\x1b" });
+  assert.deepEqual(splitPendingEscape("x\x1b\x1b[1;"), { complete: "x", pending: "\x1b\x1b[1;" });
+});
+
+/** Manual timers: `fire()` runs the pending callback. */
+function fakeTimers(): KeyTimers & { fire(): void; pending(): number; lastMs: number } {
+  let next = 1;
+  const map = new Map<number, () => void>();
+  const t = {
+    lastMs: -1,
+    setTimeout(fn: () => void, ms: number): unknown {
+      t.lastMs = ms;
+      const id = next++;
+      map.set(id, fn);
+      return id;
+    },
+    clearTimeout(h: unknown): void {
+      map.delete(h as number);
+    },
+    fire(): void {
+      const fns = [...map.values()];
+      map.clear();
+      for (const fn of fns) fn();
+    },
+    pending(): number {
+      return map.size;
+    },
+  };
+  return t;
+}
+
+function reader(): { r: KeyReader; out: KeyEvent[][]; timers: ReturnType<typeof fakeTimers> } {
+  const out: KeyEvent[][] = [];
+  const timers = fakeTimers();
+  const r = new KeyReader((keys) => out.push(keys), { timers });
+  return { r, out, timers };
+}
+
+test("KeyReader: arrow split across two chunks is one key", () => {
+  const { r, out, timers } = reader();
+  r.push("\x1b");
+  assert.deepEqual(out, []);
+  assert.equal(timers.pending(), 1);
+  assert.equal(timers.lastMs, ESCAPE_TIMEOUT_MS);
+  r.push("[A");
+  assert.deepEqual(out, [[k("up")]]);
+  assert.equal(timers.pending(), 0);
+
+  const b = reader();
+  b.r.push("ab\x1b[");
+  b.r.push("B");
+  assert.deepEqual(b.out, [[ch("ab")], [k("down")]]);
+});
+
+test("KeyReader: paging key split mid-parameters", () => {
+  const { r, out } = reader();
+  r.push("\x1b[");
+  r.push("6");
+  r.push("~x");
+  assert.deepEqual(out, [[k("pagedown"), ch("x")]]);
+});
+
+test("KeyReader: lone escape becomes escape after the timeout", () => {
+  const { r, out, timers } = reader();
+  r.push("\x1b");
+  assert.deepEqual(out, []);
+  timers.fire();
+  assert.deepEqual(out, [[k("escape")]]);
+  assert.equal(timers.pending(), 0);
+});
+
+test("KeyReader: escape followed quickly by a character", () => {
+  const { r, out, timers } = reader();
+  r.push("\x1b");
+  r.push("x");
+  assert.deepEqual(out, [[k("escape"), ch("x")]]);
+  assert.equal(timers.pending(), 0);
+});
+
+test("KeyReader: alt+arrow split after the double escape", () => {
+  const { r, out } = reader();
+  r.push("\x1b\x1b");
+  r.push("[A");
+  assert.deepEqual(out, [[k("up")]]);
+});
+
+test("KeyReader: incomplete CSI flushed on timeout leaks nothing; dispose stops output", () => {
+  const { r, out, timers } = reader();
+  r.push("\x1b[1;");
+  timers.fire();
+  assert.deepEqual(out, []);
+  r.push("\x1b");
+  r.dispose();
+  timers.fire();
+  r.push("a");
+  assert.deepEqual(out, []);
 });
 
 test("parseKeys: printable runs become one char event", () => {

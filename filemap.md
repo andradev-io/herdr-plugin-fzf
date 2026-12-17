@@ -12,14 +12,17 @@
 - `.gitignore` — ignores node_modules, dist, logs
 - `LICENSE` — MIT license
 - `src/` — TypeScript sources, compiled to `dist/`
-- `src/open.ts` — `open` / `open-projects` action entrypoint (stub)
-- `src/picker.ts` — picker pane entrypoint (stub)
+- `src/open.ts` — open/open-projects action: `openArgs` + `runOpen`, plugin pane open picker; ui_busy exits 0
+- `src/picker.ts` — pane body: TTY check, config, async loadItems, key loop on the state reducer, preview, accept/cancel, terminal always restored
+- `src/state.ts` — pure picker reducer: query/scope/results/selection, step(event) -> effect, setItems, toView
+- `src/actions.ts` — runAction per kind; pane falls back to its tab; other-session items use withSession then an attach notification; never throws
+- `src/preview.ts` — PreviewLoader (120 ms debounce, per-key cache, stale results dropped), pane screen and README sources
 - `src/setup.ts` — build step / `setup` action: resolves config path, backs up, appends binding atomically, reloads config; always exits 0
 - `src/config-patch.ts` — pure `patchConfig(text)`: TOML scan for existing binding/key, appends `[[keys.command]]` block
 - `src/types.ts` — shared Item / Kind / Scope / SCOPES contract
 - `src/query.ts` — scope-prefix query parsing (`s `/`w `/`t `/`p `/`a `/`d `), scope cycling
 - `src/fuzzy.ts` — pure fuzzy scorer: `fuzzyMatch(query, text)` gives score and matched positions; `rank(query, items, key)` gives matches sorted by score
-- `src/tui.ts` — pure key parser + frame renderer, thin raw-mode `Terminal` (alt screen, restore on exit)
+- `src/tui.ts` — pure key parser + frame renderer, thin raw-mode `Terminal` (alt screen, restore on exit); KeyReader buffers split escape sequences (30 ms lone Esc)
 - `src/herdr.ts` — Herdr client: async CLI exec/json with --session, HerdrError, raw socket request (named pipe on win32), typed helpers and snapshot types
 - `src/config.ts` — loadConfig(HERDR_PLUGIN_CONFIG_DIR): starter config.json, per-field fallback with one-line warning, depth clamp 1..4, expandHome
 - `src/sources.ts` — Item builders (snapshot, sessions, projects), findProjects folder scan, loadItems parallel loader with warnings
