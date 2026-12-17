@@ -1,0 +1,41 @@
+id = "andradev-io.herdr-fzf"
+name = "herdr-fzf"
+version = "0.1.0"
+min_herdr_version = "0.9.0"
+description = "Floating fuzzy picker to jump between Herdr sessions, workspaces, tabs, panes, agents and projects."
+platforms = ["linux", "macos", "windows"]
+
+[[build]]
+command = ["npm", "ci"]
+
+[[build]]
+command = ["npm", "run", "build"]
+
+[[build]]
+command = ["node", "dist/setup.js"]
+
+[[actions]]
+id = "open"
+title = "herdr-fzf: open picker"
+contexts = ["pane", "workspace"]
+command = ["node", "dist/open.js"]
+
+[[actions]]
+id = "open-projects"
+title = "herdr-fzf: open projects"
+contexts = ["pane", "workspace"]
+command = ["node", "dist/open.js", "projects"]
+
+[[actions]]
+id = "setup"
+title = "herdr-fzf: setup keybinding"
+contexts = ["pane", "workspace"]
+command = ["node", "dist/setup.js"]
+
+[[panes]]
+id = "picker"
+title = "herdr-fzf"
+placement = "popup"
+width = "80%"
+height = "80%"
+command = ["node", "dist/picker.js"]
