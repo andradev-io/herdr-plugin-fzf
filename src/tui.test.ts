@@ -465,7 +465,7 @@ test("render: normal mode shows the query dimmed or a hint, and hides the cursor
   assert.ok(colored.includes("\x1b[0;2mabc"), JSON.stringify(colored));
 });
 
-test("render: scope bar with words when it fits, else one line naming the active scope", () => {
+test("render: scope bar with words (two spaces, then one), else one line naming the active scope", () => {
   const full = render(state({ scope: "workspace" }), { cols: 100, rows: 10 }, { color: false })[1];
   assert.equal(full, "0 all  s sessions  [w workspaces]  t tabs  p panes  a agents  d projects  c claude");
   const short = render(state({ scope: "workspace" }), { cols: 60, rows: 10 }, { color: false })[1];
@@ -475,9 +475,19 @@ test("render: scope bar with words when it fits, else one line naming the active
   const colored = render(state({ scope: "tab" }), { cols: 100, rows: 10 }, { color: true })[1]!;
   assert.ok(colored.includes("\x1b[0;7;1mt tabs"), JSON.stringify(colored));
   assert.ok(!colored.replace(/\x1b\[[0-9;]*m/g, "").includes("["), "no brackets in colour mode");
-  // 80 columns: the full bar fits in colour (80 wide) but not plain (82 with the brackets)
+  // 80 columns: the wide bar fits in colour (80 wide) but not plain (82 with the brackets): plain gets the tight one
   assert.equal(render(state({ scope: "all" }), { cols: 80, rows: 10 }, { color: true })[1]!.replace(/\x1b\[[0-9;]*m/g, ""), "0 all  s sessions  w workspaces  t tabs  p panes  a agents  d projects  c claude");
-  assert.equal(render(state({ scope: "all" }), { cols: 80, rows: 10 }, { color: false })[1], "scope: all  ·  tab to change");
+  const plain = (cols: number) => render(state({ scope: "all" }), { cols, rows: 10 }, { color: false })[1];
+  const stripped = (cols: number) => render(state({ scope: "all" }), { cols, rows: 10 }, { color: true })[1]!.replace(/\x1b\[[0-9;]*m/g, "");
+  const tight = "0 all s sessions w workspaces t tabs p panes a agents d projects c claude";
+  assert.equal(tight.length, 73);
+  assert.equal(plain(80), "[0 all] s sessions w workspaces t tabs p panes a agents d projects c claude");
+  assert.equal(plain(75), "[0 all] s sessions w workspaces t tabs p panes a agents d projects c claude");
+  assert.equal(plain(74), "scope: all  ·  tab to change");
+  assert.equal(stripped(79), tight, "one column short of the wide bar");
+  assert.equal(stripped(77), tight, "full-screen popup on an 80-column terminal");
+  assert.equal(stripped(73), tight);
+  assert.equal(stripped(72), "scope: all  ·  tab to change");
 });
 
 test("render: footer dropped below 14 rows, scope bar below 10", () => {

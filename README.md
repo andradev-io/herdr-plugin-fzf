@@ -95,7 +95,7 @@ Other letters do nothing in normal mode.
 
 ### The screen
 
-The top row is the prompt: in filter mode `> ` and the query, in normal mode the query dimmed (or `/ to filter`). At its right is the position of the selection and the number of rows, `selected/count`. The second row lists every scope with its key and word and marks the active one; when that does not fit it shows only `scope: <active>  ·  tab to change`. The bottom row shows any warning (for example a config problem) and the keys of the current mode.
+The top row is the prompt: in filter mode `> ` and the query, in normal mode the query dimmed (or `/ to filter`). At its right is the position of the selection and the number of rows, `selected/count`. The second row lists every scope with its key and word and marks the active one; when that does not fit it puts the entries one space apart (73 columns are enough), and below that it shows only `scope: <active>  ·  tab to change`. The bottom row shows any warning (for example a config problem) and the keys of the current mode.
 
 On a short popup the chrome gives way to the list: below 14 rows there is no bottom row, below 10 rows no scope row either. The prompt and the list always stay.
 

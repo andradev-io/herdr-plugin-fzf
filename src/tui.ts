@@ -644,14 +644,20 @@ function scopeEntry(e: { key: string; word: string }, active: boolean, color: bo
   return plainCells(`[${text}]`, ST_BOLD);
 }
 
-/** Every scope with its key and word; when that does not fit, one line naming the active scope. */
+/**
+ * Every scope with its key and word, two spaces apart; when that does not fit, one space apart
+ * (the coloured keys still separate the entries); when that does not fit either, one line naming
+ * the active scope.
+ */
 function scopeBarCells(scope: Scope, cols: number, color: boolean): Cell[] {
-  let full: Cell[] = [];
-  SCOPE_BAR.forEach((e, i) => {
-    if (i > 0) full = full.concat(plainCells("  "));
-    full = full.concat(scopeEntry(e, e.scope === scope, color));
-  });
-  if (full.length <= cols) return full;
+  for (const gap of ["  ", " "]) {
+    let bar: Cell[] = [];
+    SCOPE_BAR.forEach((e, i) => {
+      if (i > 0) bar = bar.concat(plainCells(gap));
+      bar = bar.concat(scopeEntry(e, e.scope === scope, color));
+    });
+    if (bar.length <= cols) return bar;
+  }
   const word = SCOPE_BAR.find((e) => e.scope === scope)?.word ?? scope;
   const short = plainCells("scope: ", ST_DIM).concat(plainCells(word, ST_ACCENT | ST_BOLD), plainCells("  ·  tab to change", ST_DIM));
   return fit(short, cols);
