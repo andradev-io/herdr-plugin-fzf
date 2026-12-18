@@ -4,6 +4,10 @@ A fuzzy picker for the [Herdr](https://github.com/herdrdev/herdr) terminal multi
 
 It is inspired by `andrewchng/herdr-sessionizer`, but it has no fzf or Bun dependency: the picker is built in, written in TypeScript on Node.
 
+<img src="docs/assets/demo.svg" alt="herdr-fzf: moving in the tree, filtering, and switching scopes" width="820">
+
+The images on this page are captured from the picker running in Herdr with demo data.
+
 It is made to work on every platform Herdr supports: Windows, Linux and macOS. The code has no platform-specific dependency and the plugin manifest declares all three. So far it has been run on Windows 11 only; see [Platform status](#platform-status). Reports from Linux and macOS are welcome.
 
 ## Requirements
@@ -113,6 +117,8 @@ In the `all` scope the list is a tree of the current session:
    fix the footer row  invented-app · 2h · main
 ```
 
+<img src="docs/assets/tree.svg" alt="The picker in normal mode: the tree of workspaces, tabs and panes, then the Sessions, Projects and Claude sections, with a preview of the selected pane at the right" width="820">
+
 - Workspaces, with their tabs under them and the panes under the tabs.
 - A workspace with one tab shows no tab row: its panes sit directly under it. A tab (or such a workspace) with one pane shows no pane row, unless an agent runs in it. A workspace with one tab and one pane is a single row.
 - An agent is shown on its pane as a badge: its name (or kind) and status.
@@ -128,9 +134,13 @@ The preview shows the visible screen of the selected pane (for a workspace or ta
 
 When the popup is at least 100 columns wide, the preview is a column at the right. On a narrower popup there is no preview, so the list gets the whole width. `v` (normal mode) or Ctrl+O (both modes) shows or hides it at any width; below 100 columns it then takes the lower half of the list area, under a line with its title.
 
+<img src="docs/assets/small.svg" alt="The picker in a 72 by 20 terminal: no preview and a one-line scope row">
+
 ### Query syntax
 
 Words separated by spaces must all match. Matching ignores case unless the word has an uppercase letter.
+
+<img src="docs/assets/filter.svg" alt="Filter mode with the query shop: only matching rows are left, with the matched letters highlighted" width="820">
 
 | Word | Matches |
 | --- | --- |
@@ -181,6 +191,8 @@ Herdr has no way to move an attached client to another session. The picker lists
 ### Claude sessions
 
 Saved Claude Code conversations are listed newest first (scope key `c`, prefix `c `). They are read from `~/.claude/projects`, or `$CLAUDE_CONFIG_DIR/projects` when that variable is set; only the start and the end of each file are read. A row shows the conversation's title, its folder, its age and its git branch, and the preview shows its last prompts.
+
+<img src="docs/assets/claude.svg" alt="The Claude scope: saved conversations newest first, with the last prompts of the selected one in the preview" width="820">
 
 Enter resumes the conversation with `claude --resume <id>` in its original folder: in a new tab of a workspace that already has a pane in that folder, otherwise in a new workspace. Resuming a real conversation from the picker has not been tested yet.
 
@@ -241,6 +253,10 @@ herdr plugin unlink andradev-io.herdr-fzf   # when done
 ```
 
 Use a named test session (`herdr --session <name>`) so your own sessions are not affected.
+
+### Regenerating the demo images
+
+The images in `docs/assets/` are made by `node scripts/capture-demo.mjs` (run `npm run build` first). It creates demo folders and invented Claude conversations under `E:\herdr-fzf-demo` (change it with `--root` or `HERDR_FZF_DEMO_ROOT`), runs the picker in a headless Herdr session named `fzf-demo`, captures its screens with `herdr pane read --ansi` and converts them to SVG with `scripts/ansi-to-svg.mjs`. It refuses to run if that session or folder already exists, and removes both when it ends.
 
 ## Platform status
 

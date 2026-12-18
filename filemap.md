@@ -35,3 +35,6 @@
 - `.claude/documents/PLAN.md` — build plan
 - `.claude/documents/API-NOTES.md` — observed Herdr API facts: JSON shapes, focus commands, session limits, popup, env vars
 - `dist/` — build output (gitignored); manifest commands run from here
+- `scripts/ansi-to-svg.mjs` — maintainer tool: ANSI frames (`pane read --ansi`) to standalone SVG, still or looping animation
+- `scripts/capture-demo.mjs` — maintainer tool: regenerates `docs/assets/` from the picker in a headless `fzf-demo` session with invented data
+- `docs/assets/` — README demo images (demo.svg, tree.svg, filter.svg, claude.svg, small.svg)
