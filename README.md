@@ -291,12 +291,6 @@ The images in `docs/assets/` are made by `node scripts/capture-demo.mjs` (run `n
 - East Asian wide characters and emoji take two columns in a terminal but are counted as one, so rows that contain them may misalign.
 - If your `config.toml` defines `keys.command` as an inline TOML array (`keys.command = [ ... ]`) instead of `[[keys.command]]` blocks, setup does not handle it: it would append a `[[keys.command]]` block, which TOML does not allow next to an inline array. Add the binding to your inline array by hand instead.
 
-## Support
-
-If this plugin is useful to you, you can buy me a coffee.
-
-<a href="https://buymeacoffee.com/andradev.io"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" height="45"></a>
-
 ## License
 
 MIT
