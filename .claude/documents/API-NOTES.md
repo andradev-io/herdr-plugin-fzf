@@ -275,3 +275,7 @@ To match a project folder to an open workspace, compare the folder with the `cwd
 ## Pane width seen by a program
 
 Measured on Windows, Herdr 0.9.5-preview, headless session at 100x28, one pane: `api snapshot` reports the pane rect as 100 wide, and `process.stdout.columns` inside the pane is 99 (rows match: 28). Zooming the pane changes nothing. A popup loses two more columns to its border (80% of 120 columns gave a 93-column TTY). So the picker gets `terminal - 1` columns in a pane and `terminal - 3` in a full-screen popup; `PREVIEW_MIN_COLS` in `src/tui.ts` is 96 for that reason. Not measured on Linux or macOS.
+
+## Opening another session from the picker
+
+Since Herdr cannot move an attached client, Enter on another session launches `wt.exe -w 0 new-tab <herdr> session attach <name>` on Windows (or the `attachCommand` template from the plugin config), detached and without a shell. On Windows 11 the spawn of `wt.exe` was seen to succeed. Whether the new tab really attached is NOT confirmed: `api snapshot` lists no clients and the headless layout size did not change afterwards. Also unverified: launching from the real popup (does Herdr end the detached child when the popup closes), and an elevated server.

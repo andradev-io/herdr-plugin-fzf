@@ -14,9 +14,16 @@ export interface Config {
   startMode: "normal" | "filter";
   /** Popup size: "auto" (full screen on small terminals, 80% otherwise), "full" (100%) or "normal" (80%). */
   popupSize: PopupSize;
+  /**
+   * How Enter opens another session: "auto" (a Windows Terminal tab on Windows, a notification
+   * elsewhere), "off" (notification only) or an argv template with `{session}` and `{herdr}`.
+   */
+  attachCommand: AttachCommand;
 }
 
 export type PopupSize = "auto" | "full" | "normal";
+
+export type AttachCommand = "auto" | "off" | readonly string[];
 
 export const DEFAULT_CONFIG: Readonly<Config> = Object.freeze({
   projectRoots: [],
@@ -27,6 +34,7 @@ export const DEFAULT_CONFIG: Readonly<Config> = Object.freeze({
   claudeSessionsMax: 50,
   startMode: "normal",
   popupSize: "auto",
+  attachCommand: "auto",
 });
 
 export const MIN_DEPTH = 1;
@@ -59,6 +67,11 @@ export function clampDepth(n: number): number {
 
 export function clampClaudeMax(n: number): number {
   return Math.min(MAX_CLAUDE_MAX, Math.max(MIN_CLAUDE_MAX, Math.trunc(n)));
+}
+
+/** A non-empty array of strings where at least one element mentions `{session}`. */
+export function isAttachTemplate(v: unknown): v is string[] {
+  return Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === "string") && v.some((x: string) => x.includes("{session}"));
 }
 
 /** Validates a parsed config value field by field; wrong fields fall back to their default. */
@@ -109,6 +122,12 @@ export function parseConfig(raw: unknown, home: string): { config: Config; probl
     const v = o.popupSize;
     if (v === "auto" || v === "full" || v === "normal") config.popupSize = v;
     else problems.push('popupSize must be "auto", "full" or "normal"');
+  }
+  if ("attachCommand" in o) {
+    const v = o.attachCommand;
+    if (v === "auto" || v === "off") config.attachCommand = v;
+    else if (isAttachTemplate(v)) config.attachCommand = [...v];
+    else problems.push('attachCommand must be "auto", "off" or an array of strings that contains {session}');
   }
   return { config, problems };
 }

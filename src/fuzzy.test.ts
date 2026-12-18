@@ -259,7 +259,7 @@ test("exact-style terms rank sensibly against fuzzy terms", () => {
 
 // ---- Names first (rankItems) ----
 
-const VINIC: ItemParts = { label: "vinci", detail: "w1:p1 · vinci · 1 · C:\\Users\\vinci" };
+const VINCI: ItemParts = { label: "vinci", detail: "w1:p1 · vinci · 1 · C:\\Users\\vinci" };
 const API: ItemParts = { label: "api", detail: "w2:p3 · api · 1 · C:\\Users\\vinci\\repos\\api" };
 const self = (p: ItemParts) => p;
 
@@ -270,8 +270,8 @@ test("partsKey joins label and detail with two spaces", () => {
 
 test("rankItems: a label match outranks a detail-only match", () => {
   for (const items of [
-    [API, VINIC],
-    [VINIC, API],
+    [API, VINCI],
+    [VINCI, API],
   ]) {
     const out = rankItems("vin", items, self);
     assert.deepEqual(
@@ -292,7 +292,7 @@ test("rankItems: a label match outranks a detail-only match", () => {
     ["v-i-n-x", "zz"],
   );
   // rank on the joined key does not know about the label: the old behaviour is unchanged
-  assert.ok(rank("vin", [API, VINIC], partsKey).length === 2);
+  assert.ok(rank("vin", [API, VINCI], partsKey).length === 2);
 });
 
 test("rankItems: two terms in the label beat one", () => {
@@ -321,12 +321,12 @@ test("rankItems: positions index into the full key", () => {
 });
 
 test("rankItems: exact, prefix, suffix and equal terms anchor on the label, then the full key", () => {
-  const vKey = partsKey(VINIC);
+  const vKey = partsKey(VINCI);
   const aKey = partsKey(API);
   const pos = (q: string, p: ItemParts) => rankItems(q, [p], self)[0]?.positions;
-  assert.deepEqual(pos("'nci", VINIC), [2, 3, 4]); // in the label, not the detail
-  assert.deepEqual(pos("^vin", VINIC), [0, 1, 2]);
-  assert.deepEqual(pos("vinci$", VINIC), [0, 1, 2, 3, 4]); // label ends with it
+  assert.deepEqual(pos("'nci", VINCI), [2, 3, 4]); // in the label, not the detail
+  assert.deepEqual(pos("^vin", VINCI), [0, 1, 2]);
+  assert.deepEqual(pos("vinci$", VINCI), [0, 1, 2, 3, 4]); // label ends with it
   assert.deepEqual(pos("^api$", API), [0, 1, 2]);
   // fallbacks: suffix on the end of the detail, exact anywhere in the key
   const n = aKey.length;
@@ -338,26 +338,26 @@ test("rankItems: exact, prefix, suffix and equal terms anchor on the label, then
   // prefix on the key is the label's start; a detail word never satisfies ^
   assert.equal(pos("^w2", API), undefined);
   // ^x$ on the label only matches the whole label
-  assert.equal(pos("^vin$", VINIC), undefined);
+  assert.equal(pos("^vin$", VINCI), undefined);
   assert.ok(vKey.startsWith("vinci  "));
   // label match outranks a detail-only match for exact terms too
   assert.deepEqual(
-    rankItems("'vin", [API, VINIC], self).map((r) => r.item.label),
+    rankItems("'vin", [API, VINCI], self).map((r) => r.item.label),
     ["vinci", "api"],
   );
 });
 
 test("rankItems: negated terms test the full key", () => {
   assert.deepEqual(
-    rankItems("!repos", [API, VINIC], self).map((r) => r.item.label),
+    rankItems("!repos", [API, VINCI], self).map((r) => r.item.label),
     ["vinci"],
   );
   assert.deepEqual(
-    rankItems("vin !^api", [API, VINIC], self).map((r) => r.item.label),
+    rankItems("vin !^api", [API, VINCI], self).map((r) => r.item.label),
     ["vinci"],
   );
   assert.deepEqual(
-    rankItems("vin !\\api$", [API, VINIC], self).map((r) => r.item.label),
+    rankItems("vin !\\api$", [API, VINCI], self).map((r) => r.item.label),
     ["vinci"],
   );
 });

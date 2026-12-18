@@ -258,7 +258,7 @@ test("findProjects: a symlink loop is listed but not entered", async (t) => {
 // ---- loadItems with a fake client ----
 
 // claudeSessions off by default: tests must never read the real ~/.claude.
-const CONFIG: Config = { projectRoots: [], projectDepth: 1, preview: true, otherSessions: true, claudeSessions: false, claudeSessionsMax: 50, startMode: "normal", popupSize: "auto" };
+const CONFIG: Config = { projectRoots: [], projectDepth: 1, preview: true, otherSessions: true, claudeSessions: false, claudeSessionsMax: 50, startMode: "normal", popupSize: "auto", attachCommand: "auto" };
 
 function runningList(): SessionList {
   return {

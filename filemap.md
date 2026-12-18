@@ -18,7 +18,8 @@
 - `src/picker.ts` — pane body: TTY check, config, async loadItems, key loop on the state reducer, preview, accept/cancel, terminal always restored
 - `src/tree.ts` — pure display rows: tree for scope all (hiding rules, badges, sections), query mode with ancestors, flat scopes; rowParts/rowKey/rowOffsets
 - `src/state.ts` — pure picker reducer over rows: normal/filter modes, query, scope, selection; step(event) -> effect, setItems, toView
-- `src/actions.ts` — runAction per kind; pane falls back to its tab; other-session items use withSession then an attach notification; never throws
+- `src/actions.ts` — what Enter does per item kind; items of another session focus there first, then open a terminal tab on it (`attachCommand`) or show the attach command
+- `src/launch.ts` — detached launcher (no shell, unref, `HERDR_*` stripped) used to open a terminal tab on another session
 - `src/preview.ts` — PreviewLoader (120 ms debounce, per-key cache, stale results dropped), pane screen and README sources
 - `src/setup.ts` — build step / `setup` action: resolves config path, backs up, appends binding atomically, reloads config; always exits 0
 - `src/config-patch.ts` — pure `patchConfig(text)`: TOML scan for existing binding/key, appends `[[keys.command]]` block

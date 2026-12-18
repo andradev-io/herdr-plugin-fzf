@@ -3,7 +3,17 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { attachHint, resumeCommand, rootPaneId, runAction, type ActionClient } from "./actions.js";
+import {
+  attachArgv,
+  attachHint,
+  isSafeSessionName,
+  resumeCommand,
+  rootPaneId,
+  runAction,
+  stayOpenMessage,
+  type ActionClient,
+  type AttachOptions,
+} from "./actions.js";
 import { Herdr, HerdrError } from "./herdr.js";
 import type { Item, Kind } from "./types.js";
 
@@ -265,4 +275,177 @@ test("rootPaneId and resumeCommand", () => {
     assert.equal(rootPaneId(v), undefined);
   }
   assert.equal(resumeCommand(SID), `claude --resume ${SID}`);
+});
+
+// ---- another session: open a terminal tab with herdr session attach ----
+
+test("attachArgv: auto is Windows Terminal on win32 and nothing on linux / darwin; off is nothing", () => {
+  assert.deepEqual(attachArgv("auto", "win32", "herdr", "work"), ["wt.exe", "-w", "0", "new-tab", "herdr", "session", "attach", "work"]);
+  assert.equal(attachArgv("auto", "linux", "herdr", "work"), null);
+  assert.equal(attachArgv("auto", "darwin", "herdr", "work"), null);
+  for (const p of ["win32", "linux", "darwin"] as const) assert.equal(attachArgv("off", p, "herdr", "work"), null);
+});
+
+test("attachArgv: templates replace {session} and {herdr} in every element, also inside longer ones", () => {
+  const kitty = ["kitty", "@", "launch", "--type=tab", "{herdr}", "session", "attach", "{session}"];
+  assert.deepEqual(attachArgv(kitty, "linux", "/opt/herdr/bin/herdr", "work"), ["kitty", "@", "launch", "--type=tab", "/opt/herdr/bin/herdr", "session", "attach", "work"]);
+  const tmux = ["tmux", "new-window", "{herdr} session attach {session}"];
+  assert.deepEqual(attachArgv(tmux, "darwin", "herdr", "work"), ["tmux", "new-window", "herdr session attach work"]);
+  // the template is used on every platform, and replacement text is taken literally
+  assert.deepEqual(attachArgv(["x", "{session}{session}"], "win32", "C:\\a$&b\\herdr.exe", "s1"), ["x", "s1s1"]);
+  assert.deepEqual(attachArgv(["{herdr}", "{session}"], "win32", "C:\\a$&b\\herdr.exe", "s1"), ["C:\\a$&b\\herdr.exe", "s1"]);
+  assert.deepEqual(kitty[4], "{herdr}", "the template itself is not changed");
+});
+
+test("attachArgv: {herdr} is HERDR_BIN_PATH when set, else herdr (Herdr.bin)", () => {
+  const bin = new Herdr({ env: { HERDR_BIN_PATH: "C:\\tools\\herdr\\herdr.exe" } }).bin;
+  assert.equal(bin, "C:\\tools\\herdr\\herdr.exe");
+  assert.deepEqual(attachArgv("auto", "win32", bin, "work")?.[4], "C:\\tools\\herdr\\herdr.exe");
+  assert.deepEqual(attachArgv(["{herdr}", "session", "attach", "{session}"], "linux", new Herdr({ env: {} }).bin, "work"), ["herdr", "session", "attach", "work"]);
+});
+
+test("isSafeSessionName", () => {
+  for (const ok of ["default", "fzf-test", "my_session.2", "A1", "a-", "x.y"]) assert.equal(isSafeSessionName(ok), true, ok);
+  for (const bad of ["", "-x", "--help", ".", "..", "a b", "a;b", "a&b", "a|b", "a\"b", "caf\u00e9", "a/b", "a\\b", "x\n", "$(x)", "%PATH%"]) {
+    assert.equal(isSafeSessionName(bad), false, JSON.stringify(bad));
+  }
+});
+
+/** Attach options with a recording launcher; `fail` makes the launch reject with it. */
+function attachOpts(fail?: Error, command: AttachOptions["command"] = "auto", platform: NodeJS.Platform = "win32"): { attach: AttachOptions; launched: string[][] } {
+  const launched: string[][] = [];
+  return {
+    launched,
+    attach: {
+      command,
+      platform,
+      herdr: "herdr",
+      launch: async (argv) => {
+        launched.push([...argv]);
+        if (fail) throw fail;
+      },
+    },
+  };
+}
+
+const WT = (name: string): string[] => ["wt.exe", "-w", "0", "new-tab", "herdr", "session", "attach", name];
+
+test("session, other (running or stopped): opens a terminal tab, ok with no message and no notification", async () => {
+  for (const running of ["true", "false"]) {
+    const { client, calls } = fake();
+    const { attach, launched } = attachOpts();
+    const r = await runAction(item("session", { session: "work", running, current: "false" }), client, attach);
+    assert.deepEqual(r, { ok: true }, running);
+    assert.deepEqual(launched, [WT("work")]);
+    assert.deepEqual(calls, []);
+  }
+});
+
+test("session, other: launch failure falls back to the notification with the reason", async () => {
+  const { client, calls } = fake();
+  const enoent = Object.assign(new Error("spawn wt.exe ENOENT"), { code: "ENOENT" });
+  const { attach, launched } = attachOpts(enoent);
+  const r = await runAction(item("session", { session: "work", running: "true", current: "false" }), client, attach);
+  const msg = "could not open a terminal tab (spawn wt.exe ENOENT); run: herdr session attach work";
+  assert.deepEqual(r, { ok: true, message: msg });
+  assert.equal(launched.length, 1);
+  assert.deepEqual(calls, [[null, "notify", msg]]);
+});
+
+test("session, other: off, or auto outside Windows, shows the attach notification as before", async () => {
+  for (const [command, platform] of [["off", "win32"], ["auto", "linux"], ["auto", "darwin"]] as const) {
+    const { client, calls } = fake();
+    const { attach, launched } = attachOpts(undefined, command, platform);
+    const r = await runAction(item("session", { session: "work", current: "false" }), client, attach);
+    assert.deepEqual(r, { ok: true, message: "Run: herdr session attach work" });
+    assert.deepEqual(launched, []);
+    assert.deepEqual(calls, [[null, "notify", "Run: herdr session attach work"]]);
+  }
+});
+
+test("session, other: a template is launched with the name as one argv element", async () => {
+  const { client, calls } = fake();
+  const { attach, launched } = attachOpts(undefined, ["wezterm", "cli", "spawn", "--", "{herdr}", "session", "attach", "{session}"], "linux");
+  assert.deepEqual(await runAction(item("session", { session: "work.2", current: "false" }), client, attach), { ok: true });
+  assert.deepEqual(launched, [["wezterm", "cli", "spawn", "--", "herdr", "session", "attach", "work.2"]]);
+  assert.deepEqual(calls, []);
+});
+
+test("session names that are not safe are refused: no launch, no notification, ok false", async () => {
+  for (const bad of ["-x", "a b", "a&calc", "..", "caf\u00e9"]) {
+    const { client, calls } = fake();
+    const { attach, launched } = attachOpts();
+    const r = await runAction(item("session", { session: bad, current: "false" }), client, attach);
+    assert.equal(r.ok, false, bad);
+    assert.match(r.message ?? "", /not opening a terminal tab for session name/);
+    assert.deepEqual(launched, [], bad);
+    assert.deepEqual(calls, [], bad);
+    // an item of that session: refused before any focus call
+    const other = fake();
+    const o = attachOpts();
+    const ri = await runAction(item("workspace", { workspace_id: "w1", session: bad }), other.client, o.attach);
+    assert.equal(ri.ok, false, bad);
+    assert.deepEqual(other.calls, [], bad);
+    assert.deepEqual(o.launched, [], bad);
+  }
+  // with nothing to launch the name is only shown, as before
+  const off = fake();
+  const o = attachOpts(undefined, "off");
+  assert.equal((await runAction(item("session", { session: "a b", current: "false" }), off.client, o.attach)).ok, true);
+});
+
+test("items of another session: focus in that session first, then open the terminal tab", async () => {
+  const cases: Array<[Kind, Record<string, string>, Call]> = [
+    ["workspace", { workspace_id: "w1", session: "other" }, ["other", "focusWorkspace", "w1"]],
+    ["tab", { workspace_id: "w1", tab_id: "w1:t2", session: "other" }, ["other", "focusTab", "w1:t2"]],
+    ["pane", { ...PANE, session: "other" }, ["other", "focusTab", "w1:t1"]],
+    ["agent", { ...AGENT, session: "other" }, ["other", "focusAgent", "reviewer"]],
+  ];
+  for (const [kind, target, call] of cases) {
+    const order: string[] = [];
+    const { client, calls } = fake();
+    const recorded: ActionClient = {
+      ...client,
+      withSession: (name) => {
+        const remote = client.withSession(name);
+        return { ...remote, focusWorkspace: async (id) => { order.push("focus"); await remote.focusWorkspace(id); }, focusTab: async (id) => { order.push("focus"); await remote.focusTab(id); }, focusAgent: async (t) => { order.push("focus"); await remote.focusAgent(t); } };
+      },
+    };
+    const { attach, launched } = attachOpts();
+    const wrapped: AttachOptions = { ...attach, launch: async (argv) => { order.push("launch"); await attach.launch(argv); } };
+    const r = await runAction(item(kind, target), recorded, wrapped);
+    assert.deepEqual(r, { ok: true }, kind);
+    assert.deepEqual(calls, [call], kind);
+    assert.deepEqual(launched, [WT("other")], kind);
+    assert.deepEqual(order, ["focus", "launch"], kind);
+  }
+});
+
+test("item of another session: a failed focus stops before the launch", async () => {
+  const { client } = fake({ "other:focusTab": herdrErr("server_not_running", "no herdr server is running") });
+  const { attach, launched } = attachOpts();
+  const r = await runAction(item("tab", { tab_id: "w1:t1", session: "other" }), client, attach);
+  assert.deepEqual(r, { ok: false, message: "server_not_running: no herdr server is running" });
+  assert.deepEqual(launched, []);
+});
+
+test("item of another session: launch failure notifies with the reason", async () => {
+  const { client, calls } = fake();
+  const { attach } = attachOpts(new Error("spawn wt.exe ENOENT"));
+  const r = await runAction(item("workspace", { workspace_id: "w1", session: "other" }), client, attach);
+  const msg = "could not open a terminal tab (spawn wt.exe ENOENT); run: herdr session attach other";
+  assert.deepEqual(r, { ok: true, message: msg });
+  assert.deepEqual(calls, [["other", "focusWorkspace", "w1"], [null, "notify", msg]]);
+});
+
+test("current session row: no launch; stayOpenMessage keeps the picker open", async () => {
+  const { client, calls } = fake();
+  const { attach, launched } = attachOpts();
+  const cur = item("session", { session: "work", running: "true", current: "true" });
+  assert.deepEqual(await runAction(cur, client, attach), { ok: true, message: "already in session work" });
+  assert.deepEqual(launched, []);
+  assert.deepEqual(calls, []);
+  assert.equal(stayOpenMessage(cur), "already in session work");
+  assert.equal(stayOpenMessage(item("session", { session: "b", current: "false" })), null);
+  assert.equal(stayOpenMessage(item("workspace", { workspace_id: "w1", current: "true" })), null);
 });

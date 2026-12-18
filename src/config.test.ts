@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { DEFAULT_CONFIG, expandHome, loadConfig } from "./config.js";
+import { DEFAULT_CONFIG, expandHome, isAttachTemplate, loadConfig } from "./config.js";
 
 let tmp = "";
 let n = 0;
@@ -35,10 +35,10 @@ test("missing file writes a pretty starter config with the defaults", () => {
   const r = loadConfig(d, HOME);
   assert.equal(r.warning, null);
   assert.equal(r.path, path.join(d, "config.json"));
-  assert.deepEqual(r.config, { projectRoots: [], projectDepth: 1, preview: true, otherSessions: true, claudeSessions: true, claudeSessionsMax: 50, startMode: "normal", popupSize: "auto" });
+  assert.deepEqual(r.config, { projectRoots: [], projectDepth: 1, preview: true, otherSessions: true, claudeSessions: true, claudeSessionsMax: 50, startMode: "normal", popupSize: "auto", attachCommand: "auto" });
   const text = fs.readFileSync(path.join(d, "config.json"), "utf8");
   assert.match(text, /\n {2}"projectDepth": 1/);
-  assert.deepEqual(JSON.parse(text), { projectRoots: [], projectDepth: 1, preview: true, otherSessions: true, claudeSessions: true, claudeSessionsMax: 50, startMode: "normal", popupSize: "auto" });
+  assert.deepEqual(JSON.parse(text), { projectRoots: [], projectDepth: 1, preview: true, otherSessions: true, claudeSessions: true, claudeSessionsMax: 50, startMode: "normal", popupSize: "auto", attachCommand: "auto" });
   // second load reads it back
   assert.deepEqual(loadConfig(d, HOME), r);
 });
@@ -65,7 +65,7 @@ test("invalid JSON falls back to defaults with a one-line warning", () => {
 test("wrong types fall back per field", () => {
   const d = freshDir(JSON.stringify({ projectRoots: "~/src", projectDepth: "2", preview: "no", otherSessions: false, extra: 1 }));
   const r = loadConfig(d, HOME);
-  assert.deepEqual(r.config, { projectRoots: [], projectDepth: 1, preview: true, otherSessions: false, claudeSessions: true, claudeSessionsMax: 50, startMode: "normal", popupSize: "auto" });
+  assert.deepEqual(r.config, { projectRoots: [], projectDepth: 1, preview: true, otherSessions: false, claudeSessions: true, claudeSessionsMax: 50, startMode: "normal", popupSize: "auto", attachCommand: "auto" });
   assert.ok(r.warning);
   assert.match(r.warning, /projectRoots/);
   assert.match(r.warning, /projectDepth/);
@@ -83,7 +83,7 @@ test("valid config is read, roots expanded, unknown keys ignored", () => {
   const d = freshDir(JSON.stringify({ projectRoots: ["~/src", "~", "D:\\work", ""], projectDepth: 2, preview: false, foo: "bar" }));
   const r = loadConfig(d, HOME);
   assert.equal(r.warning, null);
-  assert.deepEqual(r.config, { projectRoots: ["/home/u/src", "/home/u", "D:\\work"], projectDepth: 2, preview: false, otherSessions: true, claudeSessions: true, claudeSessionsMax: 50, startMode: "normal", popupSize: "auto" });
+  assert.deepEqual(r.config, { projectRoots: ["/home/u/src", "/home/u", "D:\\work"], projectDepth: 2, preview: false, otherSessions: true, claudeSessions: true, claudeSessionsMax: 50, startMode: "normal", popupSize: "auto", attachCommand: "auto" });
 });
 
 test("projectDepth is clamped to 1..4", () => {
@@ -151,4 +151,35 @@ test("popupSize: auto by default and in the starter file; full and normal accept
   const num = loadConfig(freshDir(JSON.stringify({ popupSize: 100 })), HOME);
   assert.equal(num.config.popupSize, "auto");
   assert.match(num.warning ?? "", /popupSize/);
+});
+
+test("attachCommand: auto by default and in the starter file; off and argv templates accepted", () => {
+  assert.equal(DEFAULT_CONFIG.attachCommand, "auto");
+  const d = path.join(tmp, "starter-attach");
+  loadConfig(d, HOME);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(d, "config.json"), "utf8")).attachCommand, "auto");
+  for (const v of ["auto", "off"] as const) {
+    const r = loadConfig(freshDir(JSON.stringify({ attachCommand: v })), HOME);
+    assert.equal(r.warning, null, v);
+    assert.equal(r.config.attachCommand, v);
+  }
+  const kitty = ["kitty", "@", "launch", "--type=tab", "{herdr}", "session", "attach", "{session}"];
+  const tmux = ["tmux", "new-window", "{herdr} session attach {session}"];
+  for (const v of [kitty, tmux]) {
+    const r = loadConfig(freshDir(JSON.stringify({ attachCommand: v })), HOME);
+    assert.equal(r.warning, null);
+    assert.deepEqual(r.config.attachCommand, v);
+  }
+});
+
+test("attachCommand: invalid values fall back to auto with a warning, other fields kept", () => {
+  const bad: unknown[] = [[], ["wt.exe", 3, "{session}"], ["wt.exe", "new-tab", "{herdr}"], "wt", 1, null, { cmd: "{session}" }];
+  for (const v of bad) {
+    const r = loadConfig(freshDir(JSON.stringify({ attachCommand: v, startMode: "filter" })), HOME);
+    assert.equal(r.config.attachCommand, "auto", JSON.stringify(v));
+    assert.equal(r.config.startMode, "filter");
+    assert.match(r.warning ?? "", /attachCommand must be "auto", "off" or an array of strings that contains \{session\}/, JSON.stringify(v));
+  }
+  assert.equal(isAttachTemplate(["x", "a{session}b"]), true);
+  assert.equal(isAttachTemplate(["{herdr}"]), false);
 });

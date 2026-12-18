@@ -1,9 +1,10 @@
 // Picker pane body: loads items, runs the key loop on the Terminal, then performs the chosen action.
 // Logic that can be pure lives in state.ts (reducer) and preview.ts (preview loading).
 import { writeSync } from "node:fs";
-import { runAction } from "./actions.js";
+import { runAction, stayOpenMessage, type AttachOptions } from "./actions.js";
 import { loadConfig } from "./config.js";
 import { Herdr } from "./herdr.js";
+import { launchDetached } from "./launch.js";
 import { fitPreview, itemPreviewSource, PreviewLoader } from "./preview.js";
 import { loadItems } from "./sources.js";
 import {
@@ -46,6 +47,7 @@ function main(): Promise<number> {
   const loaded = loadConfig(env.HERDR_PLUGIN_CONFIG_DIR);
   const config = loaded.config;
   const herdr = new Herdr();
+  const attach: AttachOptions = { command: config.attachCommand, platform: process.platform, herdr: herdr.bin, launch: (argv) => launchDetached(argv) };
   const term = new Terminal();
 
   let state = initState({
@@ -128,7 +130,7 @@ function main(): Promise<number> {
     done = true;
     preview?.dispose();
     term.stop(); // restore the screen before anything else
-    const result = await runAction(item, herdr);
+    const result = await runAction(item, herdr, attach);
     if (result.ok) {
       if (result.message) writeFd(1, `herdr-fzf: ${result.message}\n`);
       resolveExit(0);
@@ -160,6 +162,11 @@ function main(): Promise<number> {
             return;
           }
           if (r.effect.type === "accept") {
+            const stay = stayOpenMessage(r.effect.item);
+            if (stay !== null) {
+              state = setMessage(state, stay); // the current session's row: nothing to do, keep the picker
+              continue;
+            }
             accept(r.effect.item).catch(fail);
             return;
           }

@@ -181,12 +181,16 @@ Example: `w api` lists only workspaces matching "api".
 | project, already open | focuses the workspace that has a pane in that folder |
 | project, not open | creates a workspace in that folder, labelled with the folder name, and focuses it |
 | Claude session | resumes it (see Claude sessions) |
-| current session | nothing |
-| another session | shows a notification with `herdr session attach <name>` |
+| current session | nothing; the picker stays open and says `already in session <name>` |
+| another session, running or stopped | opens a new terminal tab running `herdr session attach <name>` (see Other sessions) |
 
 ### Other sessions
 
-Herdr has no way to move an attached client to another session. The picker lists every session; stopped sessions are listed but not read. Items inside other running sessions are listed too (`otherSessions`): nested under their session in the tree, marked with `@<session>` in the flat scopes. For those, Enter focuses the target inside that session and then shows the `herdr session attach <name>` command; you have to run that command yourself. This cross-session path is covered by unit tests but was not run against a second live session.
+Herdr cannot switch an attached client to another session. So Enter on another session opens a new terminal tab that runs `herdr session attach <name>`; the session you came from stays open in its own tab. A stopped session is started by that command.
+
+Only Windows Terminal is automatic (`attachCommand` `"auto"` on Windows). On Linux and macOS, or when the tab cannot be opened, the picker shows a notification with the `herdr session attach <name>` command (plus the reason when a launch failed) and you run it yourself. Set `attachCommand` to the command of your terminal to get a tab there too (see Configuration).
+
+The picker lists every session; stopped sessions are listed but not read. Items inside other running sessions are listed too (`otherSessions`): nested under their session in the tree, marked with `@<session>` in the flat scopes. For those, Enter first focuses the target inside that session, then opens the tab, so the attach lands on it. This cross-session path is covered by unit tests but was not run against a second live session.
 
 ### Claude sessions
 
@@ -217,7 +221,8 @@ On Windows it is `%APPDATA%\herdr\plugins\config\andradev-io.herdr-fzf`. A start
   "claudeSessions": true,
   "claudeSessionsMax": 50,
   "startMode": "normal",
-  "popupSize": "auto"
+  "popupSize": "auto",
+  "attachCommand": "auto"
 }
 ```
 
@@ -231,6 +236,15 @@ On Windows it is `%APPDATA%\herdr\plugins\config\andradev-io.herdr-fzf`. A start
 | `claudeSessionsMax` | `50` | How many conversations to list, 1 to 500. |
 | `startMode` | `"normal"` | Mode the picker opens in: `"normal"` (keys move and pick) or `"filter"` (typing filters right away). |
 | `popupSize` | `"auto"` | Popup size: `"auto"` (whole screen below 120 columns or 36 rows, 80% otherwise), `"full"` (always the whole screen) or `"normal"` (always 80%). |
+| `attachCommand` | `"auto"` | How Enter opens another session. `"auto"`: a new Windows Terminal tab on Windows (`wt.exe -w 0 new-tab herdr session attach <name>`), a notification on Linux and macOS. `"off"`: always the notification. An array: the command to run, with `{session}` and `{herdr}` (the Herdr binary) replaced in every element; it must contain `{session}`. |
+
+`attachCommand` examples. The command runs as is, without a shell; session names with characters other than letters, digits, `.`, `_` and `-` are not passed to it. Use one of:
+
+```text
+"attachCommand": ["kitty", "@", "launch", "--type=tab", "{herdr}", "session", "attach", "{session}"]
+"attachCommand": ["tmux", "new-window", "{herdr} session attach {session}"]
+"attachCommand": ["wezterm", "cli", "spawn", "--", "{herdr}", "session", "attach", "{session}"]
+```
 
 A field with a wrong type falls back to its default and the picker shows a one-line warning; invalid JSON means all defaults.
 
@@ -265,6 +279,7 @@ The images in `docs/assets/` are made by `node scripts/capture-demo.mjs` (run `n
 
 ## Known limits
 
+- Herdr cannot switch an attached client to another session. The plugin opens a new terminal tab attached to the other session instead; the previous session stays open in its own tab. Only Windows Terminal is automatic; elsewhere set `attachCommand` or run the command from the notification.
 - East Asian wide characters and emoji take two columns in a terminal but are counted as one, so rows that contain them may misalign.
 - If your `config.toml` defines `keys.command` as an inline TOML array (`keys.command = [ ... ]`) instead of `[[keys.command]]` blocks, setup does not handle it: it would append a `[[keys.command]]` block, which TOML does not allow next to an inline array. Add the binding to your inline array by hand instead.
 

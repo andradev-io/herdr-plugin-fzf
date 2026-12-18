@@ -1,6 +1,7 @@
 // What Enter does for each item kind. Never throws: failures come back as { ok: false, message }.
 import fs from "node:fs/promises";
 import { isSessionId } from "./claude.js";
+import type { AttachCommand } from "./config.js";
 import { HerdrError } from "./herdr.js";
 import { lastSegment } from "./sources.js";
 import type { Item } from "./types.js";
@@ -28,6 +29,74 @@ export interface ActionResult {
 /** The command shown for items of another session: Herdr cannot move an attached client there. */
 export function attachHint(session: string): string {
   return `Run: herdr session attach ${session}`;
+}
+
+/** Starts a program detached; `launch.ts` `launchDetached` is the real one. Rejects when it cannot start. */
+export type Launcher = (argv: readonly string[]) => Promise<void>;
+
+/** How Enter reaches another session. Without it, runAction only shows the attach notification. */
+export interface AttachOptions {
+  command: AttachCommand;
+  platform: NodeJS.Platform;
+  /** The Herdr binary for `{herdr}`: `HERDR_BIN_PATH`, else `herdr` (what `Herdr.bin` holds). */
+  herdr: string;
+  launch: Launcher;
+}
+
+/**
+ * Session names passed to a launched program: letters, digits, `.`, `_` and `-`, not starting
+ * with `-` (it would read as an option) and not `.` or `..`.
+ */
+export function isSafeSessionName(name: string): boolean {
+  return /^[A-Za-z0-9._-]+$/.test(name) && !name.startsWith("-") && name !== "." && name !== "..";
+}
+
+/**
+ * The argv that opens a terminal tab attached to `session`, or null when nothing is launched:
+ * "off", or "auto" outside Windows. "auto" on Windows uses Windows Terminal; a template has
+ * `{session}` and `{herdr}` replaced inside every element. Callers check the name first.
+ */
+export function attachArgv(command: AttachCommand, platform: NodeJS.Platform, herdr: string, session: string): string[] | null {
+  if (command === "off") return null;
+  if (command === "auto") {
+    return platform === "win32" ? ["wt.exe", "-w", "0", "new-tab", herdr, "session", "attach", session] : null;
+  }
+  return command.map((arg) => arg.replace(/\{session\}|\{herdr\}/g, (token) => (token === "{session}" ? session : herdr)));
+}
+
+type AttachPlan = { type: "notify" } | { type: "launch"; argv: string[]; launch: Launcher } | { type: "refuse"; message: string };
+
+function planAttach(session: string, attach: AttachOptions | undefined): AttachPlan {
+  const argv = attach === undefined ? null : attachArgv(attach.command, attach.platform, attach.herdr, session);
+  if (attach === undefined || argv === null) return { type: "notify" };
+  if (!isSafeSessionName(session)) {
+    return { type: "refuse", message: `not opening a terminal tab for session name ${JSON.stringify(session.slice(0, 64))}` };
+  }
+  return { type: "launch", argv, launch: attach.launch };
+}
+
+/** Opens the terminal tab; when there is none to open, or it fails, shows the attach command instead. */
+async function attachOrNotify(session: string, plan: AttachPlan, client: ActionClient): Promise<ActionResult> {
+  if (plan.type === "refuse") return { ok: false, message: plan.message };
+  if (plan.type === "launch") {
+    try {
+      await plan.launch(plan.argv);
+      return { ok: true };
+    } catch (err) {
+      const message = `could not open a terminal tab (${errorText(err)}); run: herdr session attach ${session}`;
+      await client.notify(message);
+      return { ok: true, message };
+    }
+  }
+  const hint = attachHint(session);
+  await client.notify(hint);
+  return { ok: true, message: hint };
+}
+
+/** Message for an Enter that should leave the picker open (the current session's row), else null. */
+export function stayOpenMessage(item: Item): string | null {
+  if (item.kind !== "session" || item.target.current !== "true") return null;
+  return `already in session ${item.target.session ?? item.label}`;
 }
 
 /** `code: message` for a HerdrError, the message for anything else. */
@@ -105,8 +174,10 @@ async function resumeClaude(item: Item, client: ActionClient): Promise<ActionRes
   return { ok: true };
 }
 
-/** Item of another running session: set that session's focus with CLI-only calls, then show the attach command. */
-async function otherSession(item: Item, session: string, client: ActionClient): Promise<ActionResult> {
+/** Item of another running session: set that session's focus with CLI-only calls, then open or show the attach. */
+async function otherSession(item: Item, session: string, client: ActionClient, attach: AttachOptions | undefined): Promise<ActionResult> {
+  const plan = planAttach(session, attach);
+  if (plan.type === "refuse") return { ok: false, message: plan.message };
   const remote = client.withSession(session);
   switch (item.kind) {
     case "workspace":
@@ -131,22 +202,18 @@ async function otherSession(item: Item, session: string, client: ActionClient): 
     case "claude": // never carries a session
       break;
   }
-  const hint = attachHint(session);
-  await client.notify(hint);
-  return { ok: true, message: hint };
+  return attachOrNotify(session, plan, client);
 }
 
-async function act(item: Item, client: ActionClient): Promise<ActionResult> {
+async function act(item: Item, client: ActionClient, attach: AttachOptions | undefined): Promise<ActionResult> {
   if (item.kind === "session") {
     const name = need(item, "session");
     if (item.target.current === "true") return { ok: true, message: `already in session ${name}` };
-    const hint = attachHint(name);
-    await client.notify(hint);
-    return { ok: true, message: hint };
+    return attachOrNotify(name, planAttach(name, attach), client);
   }
 
   const session = item.target.session;
-  if (session !== undefined && session !== "") return otherSession(item, session, client);
+  if (session !== undefined && session !== "") return otherSession(item, session, client, attach);
 
   switch (item.kind) {
     case "workspace":
@@ -180,9 +247,13 @@ async function act(item: Item, client: ActionClient): Promise<ActionResult> {
   }
 }
 
-export async function runAction(item: Item, client: ActionClient): Promise<ActionResult> {
+/**
+ * Runs Enter for `item`. `attach` says how another session is opened (a terminal tab); without
+ * it, sessions get the attach notification only.
+ */
+export async function runAction(item: Item, client: ActionClient, attach?: AttachOptions): Promise<ActionResult> {
   try {
-    return await act(item, client);
+    return await act(item, client, attach);
   } catch (err) {
     return { ok: false, message: errorText(err) };
   }
