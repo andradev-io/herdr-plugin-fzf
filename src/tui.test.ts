@@ -262,17 +262,19 @@ test("layout: chrome rows by height; the prompt and one list row always remain",
   assert.equal(listRows({ cols: 80, rows: 24 }), 20);
 });
 
-test("layout: preview at the right from 100 columns, else in the lower half of the body", () => {
+test("layout: preview at the right from 96 columns, else in the lower half of the body", () => {
   assert.deepEqual(layout({ cols: 100, rows: 30 }, true), { scopeBar: true, gap: true, footer: true, body: 26, list: 26, preview: "right", previewLines: 25 });
   assert.deepEqual(layout({ cols: 73, rows: 22 }, true), { scopeBar: true, gap: true, footer: true, body: 18, list: 9, preview: "bottom", previewLines: 8 });
-  assert.deepEqual(layout({ cols: 99, rows: 5 }, true), { scopeBar: false, gap: false, footer: false, body: 4, list: 2, preview: "bottom", previewLines: 1 });
-  assert.equal(layout({ cols: 99, rows: 4 }, true).preview, null, "no room for the rule and one line");
+  assert.deepEqual(layout({ cols: 95, rows: 5 }, true), { scopeBar: false, gap: false, footer: false, body: 4, list: 2, preview: "bottom", previewLines: 1 });
+  assert.equal(layout({ cols: 95, rows: 4 }, true).preview, null, "no room for the rule and one line");
   assert.equal(listRows({ cols: 73, rows: 22 }, true), 9);
 });
 
 test("previewWanted: auto means the right column only; shown and hidden ignore the width", () => {
-  assert.equal(previewWanted("auto", 99), false);
-  assert.equal(previewWanted("auto", 100), true);
+  assert.equal(previewWanted("auto", 95), false);
+  assert.equal(previewWanted("auto", 96), true);
+  assert.equal(previewWanted("auto", 97), true, "full-screen popup on a 100-column terminal");
+  assert.equal(layout({ cols: 96, rows: 30 }, true).preview, "right");
   assert.equal(previewWanted("shown", 40), true);
   assert.equal(previewWanted("hidden", 200), false);
 });
@@ -333,7 +335,7 @@ function mockItems(): Item[] {
 const PREVIEW = { title: "editor preview", lines: ["line one", "\tindented\x1b[31m red\x1b[0m", "x".repeat(300)] };
 const SIZES: Array<[number, number]> = [
   [1, 1], [2, 2], [2, 1], [1, 5], [10, 3], [10, 1], [20, 2], [40, 8], [40, 10], [73, 9], [73, 12], [73, 13], [73, 14],
-  [73, 22], [79, 24], [80, 24], [81, 5], [99, 30], [100, 30], [120, 40], [160, 45], [200, 60],
+  [73, 22], [79, 24], [80, 24], [81, 5], [95, 30], [96, 30], [99, 30], [100, 30], [120, 40], [160, 45], [200, 60],
 ];
 
 function hasEscape(lines: string[]): boolean {

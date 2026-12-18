@@ -25,7 +25,7 @@
 - `src/types.ts` — shared Item / Kind / Scope / SCOPES contract
 - `src/query.ts` — scope-prefix query parsing (`s `/`w `/`t `/`p `/`a `/`d `/`c `), scope cycling
 - `src/fuzzy.ts` — pure scorer with fzf operators (`'exact`, `^prefix`, `suffix$`, `!not`); `rankItems` ranks name matches above detail-only matches
-- `src/tui.ts` — pure key parser + frame renderer, thin raw-mode `Terminal` (alt screen, restore on exit); KeyReader buffers split escape sequences (30 ms lone Esc); `frameSequence` builds the draw bytes (no clear-below on a full frame); layout by size: chrome thresholds at 10/14/20 rows, preview right at 100+ columns or lower half when toggled
+- `src/tui.ts` — pure key parser + frame renderer, thin raw-mode `Terminal` (alt screen, restore on exit); KeyReader buffers split escape sequences (30 ms lone Esc); `frameSequence` builds the draw bytes (no clear-below on a full frame); layout by size: chrome thresholds at 10/14/20 rows, preview right at 96+ columns or lower half when toggled
 - `src/herdr.ts` — Herdr client: async CLI exec/json with --session, HerdrError, raw socket request (named pipe on win32), typed helpers and snapshot types
 - `src/config.ts` — loadConfig(HERDR_PLUGIN_CONFIG_DIR): starter config.json, per-field fallback with one-line warning, depth clamp 1..4, expandHome
 - `src/sources.ts` — Item builders (snapshot, sessions, projects), findProjects folder scan, loadItems parallel loader with warnings

@@ -494,8 +494,8 @@ const WIDE: Size = { cols: 100, rows: 30 };
 test("preview toggle: auto at first; v and Ctrl+O flip what is on screen at the current width", () => {
   const s = initState({ items: ITEMS });
   assert.equal(s.previewMode, "auto");
-  assert.equal(previewRequested(s, NARROW), false, "no preview below 100 columns by default");
-  assert.equal(previewRequested(s, WIDE), true, "right column from 100 columns");
+  assert.equal(previewRequested(s, NARROW), false, "no preview below 96 columns by default");
+  assert.equal(previewRequested(s, WIDE), true, "right column from 96 columns");
   const narrow = step(s, ch("v"), NARROW).state;
   assert.equal(narrow.previewMode, "shown");
   assert.equal(previewRequested(narrow, NARROW), true);

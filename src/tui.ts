@@ -323,8 +323,12 @@ export interface Size {
   rows: number;
 }
 
-/** Minimum columns for the side-by-side preview (and for the automatic preview). */
-export const PREVIEW_MIN_COLS = 100;
+/**
+ * Minimum columns for the side-by-side preview (and for the automatic preview).
+ * Herdr keeps one column of a pane for itself and two more for a popup border, so a popup
+ * filling a 100-column terminal gives the picker 97 columns: 96 keeps the preview there.
+ */
+export const PREVIEW_MIN_COLS = 96;
 /** Minimum rows for the footer. */
 export const FOOTER_MIN_ROWS = 14;
 /** Minimum rows for the scope bar. */
@@ -357,7 +361,7 @@ export interface Layout {
 /**
  * Screen layout, top to bottom: prompt, scope bar (`rows >= 10`), a blank row (`rows >= 20`),
  * the body, footer (`rows >= 14`). The prompt and at least one body row remain when `rows >= 2`.
- * With `showPreview`: a right-hand column when `cols >= 100`, else the lower half of the body
+ * With `showPreview`: a right-hand column when `cols >= 96`, else the lower half of the body
  * under a rule line, when that half has room for the rule and one line of text.
  */
 export function layout(size: Size, showPreview: boolean): Layout {
@@ -739,7 +743,7 @@ function listLines(state: ViewState, selected: number, height: number): Array<nu
 /**
  * Renders a full frame: exactly `size.rows` strings, each at most `size.cols` visible columns.
  * Rows follow `layout`: prompt (selection count at the right), scope bar, a blank row, the list
- * with the preview at the right (`cols >= 100`) or in the lower half (toggled on below that), the
+ * with the preview at the right (`cols >= 96`) or in the lower half (toggled on below that), the
  * footer with key hints. With `color: false` no escape sequence is emitted: the selected row keeps
  * its `▌` marker, the active scope is wrapped in `[` `]` and matched runs too.
  */

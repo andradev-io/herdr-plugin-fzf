@@ -271,3 +271,7 @@ To match a project folder to an open workspace, compare the folder with the `cwd
 7. The `worktree` field on workspaces, and the session-list shape for "unavailable" sessions from elevated servers (from the changelog). Neither was seen.
 8. The cause of the about 100 ms raw-socket latency on Windows, and the raw socket on Linux and macOS (not runnable here).
 9. More than one client attached to the same session.
+
+## Pane width seen by a program
+
+Measured on Windows, Herdr 0.9.5-preview, headless session at 100x28, one pane: `api snapshot` reports the pane rect as 100 wide, and `process.stdout.columns` inside the pane is 99 (rows match: 28). Zooming the pane changes nothing. A popup loses two more columns to its border (80% of 120 columns gave a 93-column TTY). So the picker gets `terminal - 1` columns in a pane and `terminal - 3` in a full-screen popup; `PREVIEW_MIN_COLS` in `src/tui.ts` is 96 for that reason. Not measured on Linux or macOS.

@@ -132,7 +132,7 @@ The other scopes are flat lists of one kind, each row tagged with its kind (`wks
 
 The preview shows the visible screen of the selected pane (for a workspace or tab, its focused pane; its last lines that fit), the first lines of a project's `README.md`, or the last prompts of a Claude session. Long lines are cut with `…`, not wrapped.
 
-When the popup is at least 100 columns wide, the preview is a column at the right. On a narrower popup there is no preview, so the list gets the whole width. `v` (normal mode) or Ctrl+O (both modes) shows or hides it at any width; below 100 columns it then takes the lower half of the list area, under a line with its title.
+When the popup is at least 96 columns wide, the preview is a column at the right. Herdr uses three columns of the terminal for the popup border and its own margin, so that is a terminal of 99 columns or more. On a narrower popup there is no preview, so the list gets the whole width. `v` (normal mode) or Ctrl+O (both modes) shows or hides it at any width; below 100 columns it then takes the lower half of the list area, under a line with its title.
 
 <img src="docs/assets/small.svg" alt="The picker in a 72 by 20 terminal: no preview and a one-line scope row">
 
